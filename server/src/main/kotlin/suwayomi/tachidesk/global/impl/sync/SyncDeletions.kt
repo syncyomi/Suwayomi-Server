@@ -12,9 +12,8 @@ import org.jetbrains.exposed.v1.jdbc.select
 import org.jetbrains.exposed.v1.jdbc.selectAll
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 import org.jetbrains.exposed.v1.jdbc.update
-import suwayomi.tachidesk.manga.impl.Category
 import suwayomi.tachidesk.manga.impl.Chapter
-import suwayomi.tachidesk.manga.impl.Library.handleMangaThumbnail
+import suwayomi.tachidesk.manga.impl.Library
 import suwayomi.tachidesk.manga.impl.backup.BackupFlags
 import suwayomi.tachidesk.manga.impl.backup.proto.models.BackupDeletedItem
 import suwayomi.tachidesk.manga.model.table.CategoryMangaTable
@@ -154,31 +153,23 @@ private fun removeFromLibrary(
     userId: Int,
     tombstones: List<MangaTombstone>,
 ) {
-    val removed =
-        tombstones.mapNotNull { tombstone ->
+    tombstones.forEach { tombstone ->
+        val mangaId =
             transaction {
-                val row =
-                    MangaTable
-                        .getWithUserData(userId)
-                        .select(MangaTable.id, MangaUserTable.lastModifiedAt)
-                        .where {
-                            (MangaTable.sourceReference eq tombstone.sourceId) and
-                                (MangaTable.url eq tombstone.mangaUrl) and
-                                (MangaUserTable.inLibrary eq true)
-                        }.firstOrNull() ?: return@transaction null
-                if (isOlderThan(tombstone.at, row[MangaUserTable.lastModifiedAt])) return@transaction null
-
-                val mangaId = row[MangaTable.id].value
-                val ownRow = (MangaUserTable.manga eq mangaId) and (MangaUserTable.user eq userId)
-                MangaUserTable.update({ ownRow }) {
-                    it[inLibrary] = false
-                    it[isSyncing] = true
-                }
-                MangaUserTable.update({ ownRow }) { it[isSyncing] = false }
-                mangaId
+                MangaTable
+                    .getWithUserData(userId)
+                    .select(MangaTable.id, MangaUserTable.lastModifiedAt)
+                    .where {
+                        (MangaTable.sourceReference eq tombstone.sourceId) and
+                            (MangaTable.url eq tombstone.mangaUrl) and
+                            (MangaUserTable.inLibrary eq true)
+                    }.firstOrNull()
+                    ?.takeUnless { isOlderThan(tombstone.at, it[MangaUserTable.lastModifiedAt]) }
+                    ?.get(MangaTable.id)
+                    ?.value
             }
-        }
-    removed.forEach { handleMangaThumbnail(it) }
+        mangaId?.let { Library.removeMangaFromLibrary(userId, it, fromSync = true) }
+    }
 }
 
 private fun chaptersByManga(tombstones: List<ChapterTombstone>) = tombstones.groupBy { it.sourceId to it.mangaUrl }
@@ -286,38 +277,23 @@ private fun deleteCategories(
     tombstones: List<CategoryTombstone>,
 ) {
     if (tombstones.isEmpty()) return
-    transaction {
-        val local =
+    val local =
+        transaction {
             CategoryTable
                 .selectAll()
                 .where { (CategoryTable.user eq userId) and (CategoryTable.isDefaultCategory eq false) }
                 .toList()
-        val doomed =
-            tombstones
-                .mapNotNull { tombstone ->
-                    local.firstOrNull { row ->
-                        when (val identity = tombstone.identity) {
-                            is CategoryIdentity.Uid -> row[CategoryTable.uid] == identity.uid
-                            is CategoryIdentity.Name -> row[CategoryTable.name] == identity.name
-                        } && !isOlderThan(tombstone.at, row[CategoryTable.lastModifiedAt])
-                    }
-                }.map { it[CategoryTable.id].value }
-                .distinct()
-        if (doomed.isEmpty()) return@transaction
-
-        val affectedManga =
-            CategoryMangaTable
-                .select(CategoryMangaTable.manga)
-                .where { (CategoryMangaTable.category inList doomed) and (CategoryMangaTable.user eq userId) }
-                .map { it[CategoryMangaTable.manga].value }
-        val affected = (MangaUserTable.manga inList affectedManga) and (MangaUserTable.user eq userId)
-        MangaUserTable.update({ affected }) { it[isSyncing] = true }
-        CategoryTable.update({ CategoryTable.user eq userId }) { it[isSyncing] = true }
-
-        CategoryTable.deleteWhere { (CategoryTable.id inList doomed) and (CategoryTable.user eq userId) }
-        Category.normalizeCategories(userId)
-
-        MangaUserTable.update({ affected }) { it[isSyncing] = false }
-        CategoryTable.update({ CategoryTable.user eq userId }) { it[isSyncing] = false }
-    }
+        }
+    val doomed =
+        tombstones
+            .mapNotNull { tombstone ->
+                local.firstOrNull { row ->
+                    when (val identity = tombstone.identity) {
+                        is CategoryIdentity.Uid -> row[CategoryTable.uid] == identity.uid
+                        is CategoryIdentity.Name -> row[CategoryTable.name] == identity.name
+                    } && !isOlderThan(tombstone.at, row[CategoryTable.lastModifiedAt])
+                }
+            }.map { it[CategoryTable.id].value }
+            .distinct()
+    removeCategories(userId, doomed, CategoryDeletion.KNOWN_TO_SERVER)
 }

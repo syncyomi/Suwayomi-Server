@@ -537,31 +537,7 @@ object SyncManager {
             localCategories.filter {
                 it.uid !in mergedUids && it.name !in mergedNames
             }
-        if (categoriesToDelete.isEmpty()) return
-
-        transaction {
-            // the cascade delete of the category links must not bump the manga versions
-            val categoryIds = categoriesToDelete.map { it.id }
-            val mangaIds =
-                CategoryMangaTable
-                    .select(CategoryMangaTable.manga)
-                    .where {
-                        (CategoryMangaTable.category inList categoryIds) and
-                            (CategoryMangaTable.user eq userId)
-                    }.map { it[CategoryMangaTable.manga].value }
-            MangaUserTable.update({
-                (MangaUserTable.manga inList mangaIds) and (MangaUserTable.user eq userId)
-            }) {
-                it[MangaUserTable.isSyncing] = true
-            }
-            // normalizeCategories rewrites sort_order; the survivors must not out-version the server
-            CategoryTable.update({ CategoryTable.user eq userId }) {
-                it[CategoryTable.isSyncing] = true
-            }
-            categoriesToDelete.forEach {
-                Category.removeCategory(userId, it.id)
-            }
-        }
+        removeCategories(userId, categoriesToDelete.map { it.id }, CategoryDeletion.REMEMBER_FOR_SERVER)
     }
 
     private fun finishWithSuccess(
