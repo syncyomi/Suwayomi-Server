@@ -4,17 +4,19 @@ import io.github.oshai.kotlinlogging.KotlinLogging
 import org.jetbrains.exposed.v1.core.ResultRow
 import org.jetbrains.exposed.v1.core.and
 import org.jetbrains.exposed.v1.core.eq
+import org.jetbrains.exposed.v1.core.Op
 import org.jetbrains.exposed.v1.core.inList
+import org.jetbrains.exposed.v1.core.neq
 import org.jetbrains.exposed.v1.jdbc.deleteWhere
 import org.jetbrains.exposed.v1.jdbc.select
 import org.jetbrains.exposed.v1.jdbc.selectAll
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 import org.jetbrains.exposed.v1.jdbc.update
 import suwayomi.tachidesk.manga.impl.Category
+import suwayomi.tachidesk.manga.impl.Chapter
 import suwayomi.tachidesk.manga.impl.Library.handleMangaThumbnail
 import suwayomi.tachidesk.manga.impl.backup.BackupFlags
 import suwayomi.tachidesk.manga.impl.backup.proto.models.BackupDeletedItem
-import suwayomi.tachidesk.manga.impl.download.DownloadManager
 import suwayomi.tachidesk.manga.model.table.CategoryMangaTable
 import suwayomi.tachidesk.manga.model.table.CategoryTable
 import suwayomi.tachidesk.manga.model.table.ChapterTable
@@ -143,7 +145,7 @@ private fun categoryIdentityOf(key: String): CategoryIdentity? =
         }
     }
 
-internal fun applyDeletions(
+internal suspend fun applyDeletions(
     userId: Int,
     plan: DeletionPlan,
     flags: BackupFlags,
@@ -197,12 +199,17 @@ private fun localChapters(
     userId: Int,
     mangaKey: Pair<Long, String>,
     tombstones: List<ChapterTombstone>,
+    inLibraryOnly: Boolean,
 ) = transaction {
     val mangaId =
         MangaTable
+            .getWithUserData(userId)
             .select(MangaTable.id)
-            .where { (MangaTable.sourceReference eq mangaKey.first) and (MangaTable.url eq mangaKey.second) }
-            .firstOrNull()
+            .where {
+                (MangaTable.sourceReference eq mangaKey.first) and
+                    (MangaTable.url eq mangaKey.second) and
+                    (if (inLibraryOnly) MangaUserTable.inLibrary eq true else Op.TRUE)
+            }.firstOrNull()
             ?.get(MangaTable.id)
             ?.value ?: return@transaction emptyList()
     val atByUrl = tombstones.associate { it.chapterUrl to it.at }
@@ -211,11 +218,12 @@ private fun localChapters(
             .getWithUserData(userId)
             .selectAll()
             .where { (ChapterTable.manga eq mangaId) and (ChapterTable.url inList urls) }
-            .map { LocalChapter(it, atByUrl.getValue(it[ChapterTable.url])) }
+            .map { LocalChapter(mangaId, it, atByUrl.getValue(it[ChapterTable.url])) }
     }
 }
 
 private class LocalChapter(
+    val mangaId: Int,
     row: ResultRow,
     val tombstoneAt: Long,
 ) {
@@ -224,17 +232,46 @@ private class LocalChapter(
     val lastReadAt: Long = row.getOrNull(ChapterUserTable.lastReadAt) ?: 0
 }
 
-private fun deleteChapters(
+private suspend fun deleteChapters(
     userId: Int,
     tombstones: List<ChapterTombstone>,
 ) {
     chaptersByManga(tombstones).forEach { (mangaKey, items) ->
-        val ids = localChapters(userId, mangaKey, items).filterNot { isOlderThan(it.tombstoneAt, it.modifiedAt) }.map { it.id }
-        ids.chunked(ID_CHUNK).forEach { chunk ->
-            DownloadManager.dequeue(chunk)
-            transaction { ChapterTable.deleteWhere { ChapterTable.id inList chunk } }
+        val chapters =
+            localChapters(userId, mangaKey, items, inLibraryOnly = true)
+                .filterNot { isOlderThan(it.tombstoneAt, it.modifiedAt) }
+        chapters.map { it.id }.chunked(ID_CHUNK).forEach { chunk ->
+            Chapter.deleteDownloadedChapters(userId, chunk)
+            transaction {
+                ChapterUserTable.deleteWhere { (ChapterUserTable.chapter inList chunk) and (ChapterUserTable.user eq userId) }
+                deleteChaptersNobodyElseHolds(userId, chapters.first().mangaId, chunk)
+            }
         }
     }
+}
+
+private fun deleteChaptersNobodyElseHolds(
+    userId: Int,
+    mangaId: Int,
+    chapterIds: List<Int>,
+) {
+    val anotherUserKeepsManga =
+        MangaUserTable
+            .select(MangaUserTable.id)
+            .where {
+                (MangaUserTable.manga eq mangaId) and
+                    (MangaUserTable.user neq userId) and
+                    (MangaUserTable.inLibrary eq true)
+            }.any()
+    if (anotherUserKeepsManga) return
+
+    val held =
+        ChapterUserTable
+            .select(ChapterUserTable.chapter)
+            .where { (ChapterUserTable.chapter inList chapterIds) and (ChapterUserTable.user neq userId) }
+            .map { it[ChapterUserTable.chapter].value }
+            .toSet()
+    ChapterTable.deleteWhere { ChapterTable.id inList (chapterIds - held) }
 }
 
 private fun clearHistory(
@@ -243,7 +280,7 @@ private fun clearHistory(
 ) {
     chaptersByManga(tombstones).forEach { (mangaKey, items) ->
         val ids =
-            localChapters(userId, mangaKey, items)
+            localChapters(userId, mangaKey, items, inLibraryOnly = false)
                 .filter { it.lastReadAt > 0 && !isOlderThan(it.tombstoneAt, it.lastReadAt) }
                 .map { it.id }
         ids.chunked(ID_CHUNK).forEach { chunk ->

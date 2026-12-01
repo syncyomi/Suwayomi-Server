@@ -2,6 +2,7 @@ package suwayomi.tachidesk.global.impl.sync
 
 import android.app.Application
 import android.content.Context
+import kotlinx.coroutines.runBlocking
 import org.jetbrains.exposed.v1.core.and
 import org.jetbrains.exposed.v1.core.eq
 import org.jetbrains.exposed.v1.core.or
@@ -10,6 +11,7 @@ import org.jetbrains.exposed.v1.jdbc.insert
 import org.jetbrains.exposed.v1.jdbc.insertAndGetId
 import org.jetbrains.exposed.v1.jdbc.selectAll
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
+import org.jetbrains.exposed.v1.jdbc.update
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.TestInstance
@@ -99,6 +101,40 @@ class SyncDeletionsTest : ApplicationTest() {
             mangaId
         }
 
+    private fun joinLibrary(
+        mangaId: Int,
+        user: Int,
+        inLibrary: Boolean = true,
+    ) = transaction {
+        MangaUserTable.insert {
+            it[MangaUserTable.manga] = mangaId
+            it[MangaUserTable.user] = user
+            it[MangaUserTable.inLibrary] = inLibrary
+        }
+    }
+
+    private fun addChapterState(
+        chapterId: Int,
+        user: Int,
+        downloadRequested: Boolean = false,
+    ) = transaction {
+        ChapterUserTable.insert {
+            it[ChapterUserTable.chapter] = chapterId
+            it[ChapterUserTable.user] = user
+            it[ChapterUserTable.isDownloadRequested] = downloadRequested
+        }
+    }
+
+    private fun chapterUserRowOf(
+        chapterId: Int,
+        user: Int,
+    ) = transaction {
+        ChapterUserTable
+            .selectAll()
+            .where { (ChapterUserTable.chapter eq chapterId) and (ChapterUserTable.user eq user) }
+            .singleOrNull()
+    }
+
     private fun insertChapter(
         mangaId: Int,
         url: String,
@@ -150,7 +186,7 @@ class SyncDeletionsTest : ApplicationTest() {
         vararg items: BackupDeletedItem,
         flags: BackupFlags = BackupFlags.DEFAULT,
         user: Int = userId,
-    ) = applyDeletions(user, deletionPlan(items.toList()), flags)
+    ) = runBlocking { applyDeletions(user, deletionPlan(items.toList()), flags) }
 
     private fun tombstone(
         kind: String,
@@ -231,6 +267,59 @@ class SyncDeletionsTest : ApplicationTest() {
 
         assertFalse(chapterExists(gone))
         assertTrue(chapterExists(kept))
+    }
+
+    @Test
+    fun `a chapter tombstone leaves the chapter another user keeps in the library, with their state and download`() {
+        val mangaId = insertManga("/m")
+        joinLibrary(mangaId, otherUserId)
+        val chapterId = insertChapter(mangaId, "/m/1")
+        addChapterState(chapterId, otherUserId, downloadRequested = true)
+
+        apply(tombstone(TOMBSTONE_CHAPTER, chapterKey("/m", "/m/1"), at = 0))
+
+        assertTrue(chapterExists(chapterId))
+        assertNull(chapterUserRowOf(chapterId, userId))
+        val others = assertNotNull(chapterUserRowOf(chapterId, otherUserId))
+        assertTrue(others[ChapterUserTable.isDownloadRequested])
+    }
+
+    @Test
+    fun `a chapter tombstone keeps the chapter when another user holds state for it without the manga in their library`() {
+        val mangaId = insertManga("/m")
+        joinLibrary(mangaId, otherUserId, inLibrary = false)
+        val chapterId = insertChapter(mangaId, "/m/1")
+        addChapterState(chapterId, otherUserId)
+
+        apply(tombstone(TOMBSTONE_CHAPTER, chapterKey("/m", "/m/1")))
+
+        assertTrue(chapterExists(chapterId))
+        assertNotNull(chapterUserRowOf(chapterId, otherUserId))
+    }
+
+    @Test
+    fun `a chapter tombstone deletes the chapter of a lone user together with a pending download request`() {
+        val mangaId = insertManga("/m")
+        val chapterId = insertChapter(mangaId, "/m/1")
+        transaction {
+            ChapterUserTable.update({ ChapterUserTable.chapter eq chapterId }) { it[isDownloadRequested] = true }
+        }
+
+        apply(tombstone(TOMBSTONE_CHAPTER, chapterKey("/m", "/m/1")))
+
+        assertFalse(chapterExists(chapterId))
+        assertNull(chapterUserRowOf(chapterId, userId))
+    }
+
+    @Test
+    fun `a chapter tombstone ignores a manga outside the library of the user`() {
+        val mangaId = insertManga("/m", inLibrary = false)
+        val chapterId = insertChapter(mangaId, "/m/1")
+
+        apply(tombstone(TOMBSTONE_CHAPTER, chapterKey("/m", "/m/1")))
+
+        assertTrue(chapterExists(chapterId))
+        assertNotNull(chapterUserRowOf(chapterId, userId))
     }
 
     @Test
