@@ -231,7 +231,6 @@ object SyncYomiSyncService {
         syncPreferences.edit().putBoolean("${PREF_FULL_REQUESTED}_$userId", requested).apply()
     }
 
-    // A full library is needed on the first sync, when the server asks for it, and once a week as a safety net.
     suspend fun needsFullSync(userId: Int): Boolean {
         if (!supportsV2(userId)) return true
         return fullSyncDue(

@@ -17,7 +17,6 @@ data class Backup(
     @ProtoNumber(9000) var meta: Map<String, String> = emptyMap(),
     @ProtoNumber(9001) var serverSettings: BackupServerSettings? = null,
     @ProtoNumber(9002) var userSettings: BackupUserSettings? = null,
-    // syncyomi
     @ProtoNumber(11000) var deletions: List<BackupDeletedItem> = emptyList(),
 ) {
     fun getSourceMap(): Map<Long, String> =
