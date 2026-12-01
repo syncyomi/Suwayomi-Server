@@ -84,10 +84,22 @@ internal fun deletionPlan(deletions: List<BackupDeletedItem>): DeletionPlan {
     deletions.forEach { item ->
         val readable =
             when (item.kind) {
-                TOMBSTONE_MANGA -> mangaKeyOf(item.key)?.let { (sourceId, url) -> manga += MangaTombstone(sourceId, url, item.at) }
-                TOMBSTONE_CHAPTER -> chapterKeyOf(item.key, item.at)?.let { chapters += it }
-                TOMBSTONE_HISTORY -> chapterKeyOf(item.key, item.at)?.let { history += it }
-                TOMBSTONE_CATEGORY -> categoryIdentityOf(item.key)?.let { categories += CategoryTombstone(it, item.at) }
+                TOMBSTONE_MANGA -> {
+                    mangaKeyOf(item.key)?.let { (sourceId, url) -> manga += MangaTombstone(sourceId, url, item.at) }
+                }
+
+                TOMBSTONE_CHAPTER -> {
+                    chapterKeyOf(item.key, item.at)?.let { chapters += it }
+                }
+
+                TOMBSTONE_HISTORY -> {
+                    chapterKeyOf(item.key, item.at)?.let { history += it }
+                }
+
+                TOMBSTONE_CATEGORY -> {
+                    categoryIdentityOf(item.key)?.let { categories += CategoryTombstone(it, item.at) }
+                }
+
                 else -> {
                     ignored += item.kind
                     Unit
@@ -118,13 +130,17 @@ private fun chapterKeyOf(
 
 private fun categoryIdentityOf(key: String): CategoryIdentity? =
     when {
-        key.startsWith(CATEGORY_UID_PREFIX) ->
+        key.startsWith(CATEGORY_UID_PREFIX) -> {
             key.removePrefix(CATEGORY_UID_PREFIX).toLongOrNull()?.let { CategoryIdentity.Uid(it) }
+        }
 
-        key.startsWith(CATEGORY_NAME_PREFIX) ->
+        key.startsWith(CATEGORY_NAME_PREFIX) -> {
             key.removePrefix(CATEGORY_NAME_PREFIX).takeIf { it.isNotEmpty() }?.let { CategoryIdentity.Name(it) }
+        }
 
-        else -> null
+        else -> {
+            null
+        }
     }
 
 internal fun applyDeletions(

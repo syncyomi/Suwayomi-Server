@@ -181,11 +181,9 @@ class SyncDeletionsTest : ApplicationTest() {
                 .singleOrNull()
         }
 
-    private fun chapterExists(chapterId: Int) =
-        transaction { ChapterTable.selectAll().where { ChapterTable.id eq chapterId }.any() }
+    private fun chapterExists(chapterId: Int) = transaction { ChapterTable.selectAll().where { ChapterTable.id eq chapterId }.any() }
 
-    private fun categoryExists(categoryId: Int) =
-        transaction { CategoryTable.selectAll().where { CategoryTable.id eq categoryId }.any() }
+    private fun categoryExists(categoryId: Int) = transaction { CategoryTable.selectAll().where { CategoryTable.id eq categoryId }.any() }
 
     @Test
     fun `a manga tombstone takes the manga out of the library and keeps the row and its version`() {
@@ -387,8 +385,8 @@ class SyncDeletionsTest : ApplicationTest() {
             deletionPlan(
                 listOf(
                     tombstone(TOMBSTONE_MANGA, "12|/a|b", at = 7),
-                    tombstone(TOMBSTONE_CHAPTER, "12|/a${chapterKeySeparator}/a/1"),
-                    tombstone(TOMBSTONE_HISTORY, "12|/a${chapterKeySeparator}/a/1", at = 9),
+                    tombstone(TOMBSTONE_CHAPTER, "12|/a$chapterKeySeparator/a/1"),
+                    tombstone(TOMBSTONE_HISTORY, "12|/a$chapterKeySeparator/a/1", at = 9),
                     tombstone(TOMBSTONE_CATEGORY, "uid:5"),
                     tombstone(TOMBSTONE_CATEGORY, "name:Reading"),
                     tombstone("app_pref", "theme"),

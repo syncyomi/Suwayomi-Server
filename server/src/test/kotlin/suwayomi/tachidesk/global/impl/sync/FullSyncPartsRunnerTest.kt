@@ -359,7 +359,11 @@ class FullSyncPartsRunnerTest {
 
             assertEquals(
                 listOf("/part-0-of-3", "/part-1-of-3", "/part-2-of-3"),
-                applied.map { it.uploaded.backupManga.single().url },
+                applied.map {
+                    it.uploaded.backupManga
+                        .single()
+                        .url
+                },
             )
         }
 

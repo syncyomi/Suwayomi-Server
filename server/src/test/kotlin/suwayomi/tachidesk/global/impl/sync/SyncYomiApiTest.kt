@@ -209,7 +209,13 @@ class SyncYomiApiTest {
 
             assertTrue(capabilities.supportsV2)
             assertEquals(39, capabilities.suggestedParts)
-            assertEquals("http://sync.example/api/sync/v2/capabilities", server.requests.single().url.toString())
+            assertEquals(
+                "http://sync.example/api/sync/v2/capabilities",
+                server.requests
+                    .single()
+                    .url
+                    .toString(),
+            )
         }
 
     @Test

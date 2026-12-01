@@ -61,8 +61,7 @@ class SyncYomiSyncServiceTest : ApplicationTest() {
         SyncYomiSyncService.http = RetryingHttp(server.client, listOf(5.seconds, 20.seconds)) {}
     }
 
-    private suspend fun sync() =
-        SyncYomiSyncService.doSync(userId, SyncData(Backup()), full = false, startDate = Clock.System.now()) {}
+    private suspend fun sync() = SyncYomiSyncService.doSync(userId, SyncData(Backup()), full = false, startDate = Clock.System.now()) {}
 
     private fun answer(vararg headers: Pair<String, String>) =
         reply(200, ProtoBuf.encodeToByteArray(Backup.serializer(), Backup()), mapOf("X-Sync-Cursor" to "9") + headers)

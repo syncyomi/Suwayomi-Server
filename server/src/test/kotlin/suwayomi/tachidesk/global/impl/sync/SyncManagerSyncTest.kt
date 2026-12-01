@@ -121,7 +121,9 @@ class SyncManagerSyncTest : ApplicationTest() {
                 val path = request.url.encodedPath
                 paths += path
                 when (path) {
-                    "/api/sync/v2/capabilities" -> reply(200, capabilities)(request)
+                    "/api/sync/v2/capabilities" -> {
+                        reply(200, capabilities)(request)
+                    }
 
                     "/api/sync/v2/merge" -> {
                         val call = MergeCall(request, decode(request))
@@ -129,7 +131,9 @@ class SyncManagerSyncTest : ApplicationTest() {
                         onMerge(call)
                     }
 
-                    else -> reply(200, "{}")(request)
+                    else -> {
+                        reply(200, "{}")(request)
+                    }
                 }
             }
         SyncYomiSyncService.http = RetryingHttp(server.client, listOf(5.seconds, 20.seconds)) {}
@@ -200,7 +204,12 @@ class SyncManagerSyncTest : ApplicationTest() {
         assertEquals(listOf("0/3", "1/3", "2/3"), merges.map { it.part })
         assertEquals(setOf("0"), merges.map { it.cursor }.toSet())
         assertTrue(merges.all { it.request.header("X-Sync-Full") == "true" })
-        val uploaded = merges.map { call -> call.backup.backupManga.map { it.url }.toSet() }
+        val uploaded =
+            merges.map { call ->
+                call.backup.backupManga
+                    .map { it.url }
+                    .toSet()
+            }
         assertEquals(setOf("a", "b", "c", "d", "e", "f"), uploaded.flatten().toSet())
         merges.forEachIndexed { index, call ->
             assertTrue(call.backup.backupManga.all { partOf(it.source, it.url, 3) == index })

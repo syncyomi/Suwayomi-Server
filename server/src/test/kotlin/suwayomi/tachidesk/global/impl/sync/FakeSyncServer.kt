@@ -25,7 +25,12 @@ internal class FakeSyncServer private constructor(
             .addInterceptor { chain ->
                 val request = chain.request()
                 requests += request
-                callTimeouts += chain.call().timeout().timeoutNanos().nanoseconds
+                callTimeouts +=
+                    chain
+                        .call()
+                        .timeout()
+                        .timeoutNanos()
+                        .nanoseconds
                 bodies +=
                     request.body?.let { Buffer().also { buffer -> it.writeTo(buffer) }.readByteArray() }
                         ?: ByteArray(0)
