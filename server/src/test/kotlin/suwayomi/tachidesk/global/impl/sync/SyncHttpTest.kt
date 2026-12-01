@@ -7,7 +7,14 @@ import kotlinx.coroutines.test.runTest
 import suwayomi.tachidesk.global.impl.sync.FakeSyncServer.Companion.drop
 import suwayomi.tachidesk.global.impl.sync.FakeSyncServer.Companion.fail
 import suwayomi.tachidesk.global.impl.sync.FakeSyncServer.Companion.reply
+import com.sun.net.httpserver.HttpServer
+import okhttp3.OkHttpClient
+import java.io.ByteArrayOutputStream
 import java.io.IOException
+import java.net.InetAddress
+import java.net.InetSocketAddress
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.zip.GZIPOutputStream
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -188,5 +195,33 @@ class SyncHttpTest {
             val limited = RetryingHttp(server.client, listOf(5.seconds, 20.seconds), answerLimit = 100) { paused += it }
 
             assertEquals(100, limited.send(request).body.size)
+        }
+
+    @Test
+    fun `the answer limit counts decompressed bytes`() =
+        runTest {
+            val compressed = ByteArrayOutputStream().also { out -> GZIPOutputStream(out).use { it.write(ByteArray(100_000)) } }.toByteArray()
+            val requestsSeen = AtomicInteger()
+            val server = HttpServer.create(InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0)
+            server.createContext("/") { exchange ->
+                requestsSeen.incrementAndGet()
+                exchange.responseHeaders.add("Content-Encoding", "gzip")
+                exchange.sendResponseHeaders(200, compressed.size.toLong())
+                exchange.responseBody.use { it.write(compressed) }
+            }
+            server.start()
+            try {
+                assertTrue(compressed.size < 1_000)
+                val limited = RetryingHttp(OkHttpClient(), listOf(5.seconds, 20.seconds), answerLimit = 1_000) { paused += it }
+
+                val failure =
+                    runCatching { limited.send(GET("http://127.0.0.1:${server.address.port}/")) }.exceptionOrNull()
+
+                assertIs<SyncYomiException>(failure)
+                assertEquals(ANSWER_TOO_LARGE_MESSAGE, failure.message)
+                assertEquals(1, requestsSeen.get())
+            } finally {
+                server.stop(0)
+            }
         }
 }
