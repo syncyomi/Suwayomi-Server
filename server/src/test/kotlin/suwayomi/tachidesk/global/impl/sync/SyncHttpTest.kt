@@ -168,4 +168,26 @@ class SyncHttpTest {
             assertEquals(BODY_LIMIT_BYTES.toInt(), capped.body.size)
             assertEquals(200_000, whole.body.size)
         }
+
+    @Test
+    fun `an answer bigger than the limit fails with a clear message and is not retried`() =
+        runTest {
+            val server = FakeSyncServer(reply(200, ByteArray(101)), reply(200))
+            val limited = RetryingHttp(server.client, listOf(5.seconds, 20.seconds), answerLimit = 100) { paused += it }
+
+            val failure = runCatching { limited.send(request) }.exceptionOrNull()
+
+            assertIs<SyncYomiException>(failure)
+            assertEquals(ANSWER_TOO_LARGE_MESSAGE, failure.message)
+            assertEquals(1, server.requests.size)
+        }
+
+    @Test
+    fun `an answer exactly at the limit is read in full`() =
+        runTest {
+            val server = FakeSyncServer(reply(200, ByteArray(100)))
+            val limited = RetryingHttp(server.client, listOf(5.seconds, 20.seconds), answerLimit = 100) { paused += it }
+
+            assertEquals(100, limited.send(request).body.size)
+        }
 }

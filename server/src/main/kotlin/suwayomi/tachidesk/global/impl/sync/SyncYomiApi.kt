@@ -16,6 +16,8 @@ import kotlin.time.Duration.Companion.seconds
 
 internal const val PAYLOAD_TOO_LARGE_MESSAGE =
     "The upload is larger than the server's limit. Raise syncMaxBodySizeMB on the server."
+internal const val ANSWER_TOO_LARGE_MESSAGE =
+    "The answer of the sync server is too large to read."
 internal const val REDIRECT_MESSAGE =
     "The sync server address redirects elsewhere. Enter the final address of the server in the sync settings."
 internal const val INVALID_HEADER_MESSAGE =

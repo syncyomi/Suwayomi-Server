@@ -11,6 +11,7 @@ import okhttp3.CookieJar
 import okhttp3.Headers
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.Response
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 import java.io.IOException
@@ -30,6 +31,7 @@ private val SERVER_ERROR_CODES = 500..599
 
 internal const val ERROR_PREVIEW_LENGTH = 200
 internal const val BODY_LIMIT_BYTES = 64L * 1024
+internal const val ANSWER_LIMIT_BYTES = 512L * 1024 * 1024
 internal val RETRY_DELAYS = listOf(5.seconds, 20.seconds)
 
 /** OkHttp strips only `Authorization` on a cross-host redirect, so redirects stay off to keep `X-API-Token` on the configured host. */
@@ -70,6 +72,7 @@ internal fun Throwable.causedByOutOfMemory(): Boolean = generateSequence(this) {
 internal class RetryingHttp(
     private val client: OkHttpClient,
     private val delays: List<Duration> = RETRY_DELAYS,
+    private val answerLimit: Long = ANSWER_LIMIT_BYTES,
     private val pause: suspend (Duration) -> Unit = { delay(it) },
 ) {
     suspend fun send(
@@ -101,8 +104,15 @@ internal class RetryingHttp(
         callTimeout?.let { call.timeout().timeout(it.inWholeMilliseconds, TimeUnit.MILLISECONDS) }
         return call.await().use { response ->
             val limit = if (response.isSuccessful) bodyLimit else BODY_LIMIT_BYTES
-            val body = if (limit == Long.MAX_VALUE) response.body.bytes() else response.peekBody(limit).bytes()
+            val body = if (limit == Long.MAX_VALUE) readWithinAnswerLimit(response) else response.peekBody(limit).bytes()
             HttpAnswer(response.code, response.headers, body)
         }
+    }
+
+    private fun readWithinAnswerLimit(response: Response): ByteArray {
+        val source = response.body.source()
+        source.request(answerLimit + 1)
+        if (source.buffer.size > answerLimit) throw SyncYomiException(ANSWER_TOO_LARGE_MESSAGE)
+        return source.readByteArray()
     }
 }
