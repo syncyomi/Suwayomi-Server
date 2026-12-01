@@ -4,7 +4,7 @@ import suwayomi.tachidesk.manga.impl.backup.proto.models.Backup
 import kotlin.time.Clock
 
 internal const val PARTS_TOO_LARGE_MESSAGE =
-    "A part of the library is still larger than the server's limit at 1024 parts. Raise syncMaxBodySizeMB on the server."
+    "A part of the library is still larger than the server's limit at $MAX_PARTS parts. Raise syncMaxBodySizeMB on the server."
 
 internal interface PartLibrary {
     suspend fun chapterCount(): Long
