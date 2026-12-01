@@ -121,6 +121,8 @@ object ProtoBackupImport : ProtoBackupBase() {
         )
     }
 
+    internal fun newRestoreId(): String = UUID.randomUUID().toString()
+
     fun restore(
         userId: Int,
         sourceStream: InputStream,
@@ -142,7 +144,7 @@ object ProtoBackupImport : ProtoBackupBase() {
         syncMode: SyncRestoreMode,
         load: () -> Backup,
     ): String {
-        val restoreId = UUID.randomUUID().toString()
+        val restoreId = newRestoreId()
 
         logger.info { "restore($restoreId): queued" }
 
