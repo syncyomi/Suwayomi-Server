@@ -156,25 +156,27 @@ class SyncManagerSyncTest : ApplicationTest() {
 
     private fun library(vararg urls: String) = urls.forEach { createLibraryManga(it, userId) }
 
-    private fun cursor() = preferences.getLong("${PREF_CURSOR}_$userId", 0)
+    private fun state() = FullSyncPreferences(preferences, userId)
 
-    private fun lastFullSync() = preferences.getLong("${PREF_LAST_FULL_SYNC}_$userId", 0)
+    private fun cursor() = state().cursor
+
+    private fun lastFullSync() = state().lastFullSyncMillis
 
     private fun lastPushedAt() = preferences.getLong("last_pushed_at_$userId", 0)
 
-    private fun fullRequested() = preferences.getBoolean("${PREF_FULL_REQUESTED}_$userId", false)
+    private fun fullRequested() = state().fullRequested
 
-    private fun runOf() = PreferencesFullSyncRunStore(preferences, userId).load()
+    private fun runOf() = PreferencesFullSyncRunStore(state()).load()
 
     private fun prepareDelta() {
         preferences
             .edit()
             .putString("v2_probed_host_$userId", HOST)
             .putBoolean("server_supports_v2_$userId", true)
-            .putLong("${PREF_CURSOR}_$userId", 5)
-            .putLong("${PREF_LAST_FULL_SYNC}_$userId", Clock.System.now().toEpochMilliseconds())
             .putLong("last_pushed_at_$userId", 10)
             .apply()
+        state().cursor = 5
+        state().lastFullSyncMillis = Clock.System.now().toEpochMilliseconds()
     }
 
     private fun inLibrary(url: String) =
@@ -237,7 +239,7 @@ class SyncManagerSyncTest : ApplicationTest() {
         assertEquals(1, runOf()?.nextPart)
 
         val firstStart = Clock.System.now().epochSeconds - 3_600
-        PreferencesFullSyncRunStore(preferences, userId).save(assertNotNull(runOf()).copy(startedAt = firstStart))
+        PreferencesFullSyncRunStore(state()).save(assertNotNull(runOf()).copy(startedAt = firstStart))
         failing = false
         merges.clear()
         val resumed = syncAndWait()

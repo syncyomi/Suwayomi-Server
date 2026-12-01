@@ -147,7 +147,7 @@ class SyncYomiSyncServiceTest : ApplicationTest() {
             val result = sync()
 
             assertEquals(9, SyncYomiSyncService.syncCursor(userId))
-            assertTrue(preferences.getBoolean("${PREF_FULL_REQUESTED}_$userId", false))
+            assertTrue(FullSyncPreferences(preferences, userId).fullRequested)
             assertFalse(result.fullRequested)
         }
 
@@ -191,19 +191,17 @@ class SyncYomiSyncServiceTest : ApplicationTest() {
     @Test
     fun `a full sync is due after a week and not before`() =
         runTest {
+            val state = FullSyncPreferences(preferences, userId)
             preferences
                 .edit()
                 .putString("v2_probed_host_$userId", HOST)
                 .putBoolean("server_supports_v2_$userId", true)
-                .putLong("${PREF_CURSOR}_$userId", 5)
-                .putLong("${PREF_LAST_FULL_SYNC}_$userId", (Clock.System.now() - 6.days).toEpochMilliseconds())
                 .apply()
+            state.cursor = 5
+            state.lastFullSyncMillis = (Clock.System.now() - 6.days).toEpochMilliseconds()
             assertFalse(SyncYomiSyncService.needsFullSync(userId))
 
-            preferences
-                .edit()
-                .putLong("${PREF_LAST_FULL_SYNC}_$userId", (Clock.System.now() - 8.days).toEpochMilliseconds())
-                .apply()
+            state.lastFullSyncMillis = (Clock.System.now() - 8.days).toEpochMilliseconds()
             assertTrue(SyncYomiSyncService.needsFullSync(userId))
         }
 

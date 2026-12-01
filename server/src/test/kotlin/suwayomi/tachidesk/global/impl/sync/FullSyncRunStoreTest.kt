@@ -32,7 +32,9 @@ class FullSyncRunStoreTest : ApplicationTest() {
             fullRequested = true,
         )
 
-    private fun store(user: Int = userId) = PreferencesFullSyncRunStore(preferences, user, Json) { 1_800_000_000_000 }
+    private fun state(user: Int = userId) = FullSyncPreferences(preferences, user)
+
+    private fun store(user: Int = userId) = PreferencesFullSyncRunStore(state(user), Json) { 1_800_000_000_000 }
 
     @BeforeEach
     fun setUp() {
@@ -47,7 +49,7 @@ class FullSyncRunStoreTest : ApplicationTest() {
 
     @Test
     fun `the cursor is the one the user holds`() {
-        preferences.edit().putLong("${PREF_CURSOR}_$userId", 50).apply()
+        state().cursor = 50
 
         assertEquals(50, store().cursor)
         assertEquals(0, store(otherUserId).cursor)
@@ -74,7 +76,7 @@ class FullSyncRunStoreTest : ApplicationTest() {
 
     @Test
     fun `an unreadable run is not resumed`() {
-        preferences.edit().putString("${PREF_FULL_SYNC_RUN}_$userId", "{not json").apply()
+        state().storedRun = "{not json"
 
         assertNull(store().load())
     }
@@ -86,9 +88,9 @@ class FullSyncRunStoreTest : ApplicationTest() {
 
         store.complete(cursor = 60, fullRequested = true)
 
-        assertEquals(60, preferences.getLong("${PREF_CURSOR}_$userId", 0))
-        assertTrue(preferences.getBoolean("${PREF_FULL_REQUESTED}_$userId", false))
-        assertEquals(1_800_000_000_000, preferences.getLong("${PREF_LAST_FULL_SYNC}_$userId", 0))
+        assertEquals(60, state().cursor)
+        assertTrue(state().fullRequested)
+        assertEquals(1_800_000_000_000, state().lastFullSyncMillis)
         assertNull(store.load())
     }
 
@@ -99,15 +101,15 @@ class FullSyncRunStoreTest : ApplicationTest() {
         store().complete(cursor = 60, fullRequested = true)
 
         assertEquals(run, store(otherUserId).load())
-        assertEquals(0, preferences.getLong("${PREF_CURSOR}_$otherUserId", 0))
+        assertEquals(0, state(otherUserId).cursor)
     }
 
     @Test
     fun `completing a run clears a full sync request the server no longer makes`() {
-        preferences.edit().putBoolean("${PREF_FULL_REQUESTED}_$userId", true).apply()
+        state().fullRequested = true
 
         store().complete(cursor = 60, fullRequested = false)
 
-        assertFalse(preferences.getBoolean("${PREF_FULL_REQUESTED}_$userId", true))
+        assertFalse(state().fullRequested)
     }
 }

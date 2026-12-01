@@ -103,7 +103,7 @@ object SyncYomiSyncService {
             val api = api(userId)
             val runner =
                 FullSyncPartsRunner(
-                    store = PreferencesFullSyncRunStore(syncPreferences, userId),
+                    store = PreferencesFullSyncRunStore(fullSyncPreferences(userId)),
                     transport = api,
                     library = library,
                     deletions =
@@ -214,29 +214,22 @@ object SyncYomiSyncService {
         userId: Int,
         cursor: Long,
         fullSyncAt: Instant?,
-    ) {
-        val editor =
-            syncPreferences
-                .edit()
-                .putLong("${PREF_CURSOR}_$userId", cursor)
-                .putBoolean("${PREF_FULL_REQUESTED}_$userId", true)
-        fullSyncAt?.let { editor.putLong("${PREF_LAST_FULL_SYNC}_$userId", it.toEpochMilliseconds()) }
-        editor.apply()
-    }
+    ) = fullSyncPreferences(userId).recordMergeAnswer(cursor, fullSyncAt?.toEpochMilliseconds())
 
     internal fun setFullSyncRequested(
         userId: Int,
         requested: Boolean,
     ) {
-        syncPreferences.edit().putBoolean("${PREF_FULL_REQUESTED}_$userId", requested).apply()
+        fullSyncPreferences(userId).fullRequested = requested
     }
 
     suspend fun needsFullSync(userId: Int): Boolean {
         if (!supportsV2(userId)) return true
+        val preferences = fullSyncPreferences(userId)
         return fullSyncDue(
-            cursor = syncCursor(userId),
-            fullRequested = syncPreferences.getBoolean("${PREF_FULL_REQUESTED}_$userId", false),
-            lastFullSyncMillis = syncPreferences.getLong("${PREF_LAST_FULL_SYNC}_$userId", 0L),
+            cursor = preferences.cursor,
+            fullRequested = preferences.fullRequested,
+            lastFullSyncMillis = preferences.lastFullSyncMillis,
             now = Clock.System.now(),
         )
     }
@@ -265,7 +258,9 @@ object SyncYomiSyncService {
         return capabilities
     }
 
-    fun syncCursor(userId: Int): Long = syncPreferences.getLong("${PREF_CURSOR}_$userId", 0L)
+    fun syncCursor(userId: Int): Long = fullSyncPreferences(userId).cursor
+
+    private fun fullSyncPreferences(userId: Int) = FullSyncPreferences(syncPreferences, userId)
 
     fun deviceId(userId: Int): String {
         syncPreferences.getString("${PREF_DEVICE_ID}_$userId", null)?.let { return it }
