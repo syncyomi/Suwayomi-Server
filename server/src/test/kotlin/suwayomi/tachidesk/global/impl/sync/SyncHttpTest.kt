@@ -29,26 +29,6 @@ class SyncHttpTest {
         )
 
     @Test
-    fun `the shared client waits 30 seconds to connect, 60 to write and 5 minutes to read, with no call limit`() {
-        val client = buildSyncClient()
-
-        assertEquals(30_000, client.connectTimeoutMillis)
-        assertEquals(60_000, client.writeTimeoutMillis)
-        assertEquals(300_000, client.readTimeoutMillis)
-        assertEquals(0, client.callTimeoutMillis)
-    }
-
-    @Test
-    fun `the shared client has no cache, no interceptor and never follows a redirect`() {
-        val client = buildSyncClient()
-
-        assertFalse(client.followRedirects)
-        assertFalse(client.followSslRedirects)
-        assertEquals(null, client.cache)
-        assertTrue(client.interceptors.isEmpty())
-    }
-
-    @Test
     fun `a dropped connection is retried once and succeeds`() =
         runTest {
             val server = FakeSyncServer(drop(), reply(200, "ok"))

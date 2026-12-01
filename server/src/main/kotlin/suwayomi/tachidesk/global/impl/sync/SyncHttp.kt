@@ -1,12 +1,18 @@
 package suwayomi.tachidesk.global.impl.sync
 
+import eu.kanade.tachiyomi.network.NetworkHelper
 import eu.kanade.tachiyomi.network.await
+import eu.kanade.tachiyomi.network.interceptor.CloudflareInterceptor
+import eu.kanade.tachiyomi.network.interceptor.UserAgentInterceptor
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
+import okhttp3.CookieJar
 import okhttp3.Headers
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import uy.kohesive.injekt.Injekt
+import uy.kohesive.injekt.api.get
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 import kotlin.time.Duration
@@ -27,9 +33,13 @@ internal const val BODY_LIMIT_BYTES = 64L * 1024
 internal val RETRY_DELAYS = listOf(5.seconds, 20.seconds)
 
 /** OkHttp strips only `Authorization` on a cross-host redirect, so redirects stay off to keep `X-API-Token` on the configured host. */
-internal fun buildSyncClient(): OkHttpClient =
-    OkHttpClient
-        .Builder()
+internal fun buildSyncClient(base: OkHttpClient): OkHttpClient =
+    base
+        .newBuilder()
+        .apply { interceptors().removeAll { it is UserAgentInterceptor || it is CloudflareInterceptor } }
+        .cache(null)
+        .cookieJar(CookieJar.NO_COOKIES)
+        .callTimeout(Duration.ZERO)
         .connectTimeout(CONNECT_TIMEOUT)
         .writeTimeout(WRITE_TIMEOUT)
         .readTimeout(READ_TIMEOUT)
@@ -38,7 +48,7 @@ internal fun buildSyncClient(): OkHttpClient =
         .build()
 
 internal object SyncHttpClient {
-    val shared: OkHttpClient by lazy(::buildSyncClient)
+    val shared: OkHttpClient by lazy { buildSyncClient(Injekt.get<NetworkHelper>().client) }
 }
 
 internal class HttpAnswer(
