@@ -49,7 +49,12 @@ class SyncCategoriesTest : ApplicationTest() {
     @AfterEach
     fun tearDown() {
         userSettings.resetAll(userId)
-        Injekt.get<Application>().getSharedPreferences("sync", Context.MODE_PRIVATE).edit().clear().apply()
+        Injekt
+            .get<Application>()
+            .getSharedPreferences("sync", Context.MODE_PRIVATE)
+            .edit()
+            .clear()
+            .apply()
         clearTables(MangaTable)
         transaction { UserAccountTable.deleteWhere { UserAccountTable.id eq userId } }
     }

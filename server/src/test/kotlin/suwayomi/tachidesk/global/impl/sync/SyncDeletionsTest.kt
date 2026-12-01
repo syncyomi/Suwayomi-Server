@@ -498,7 +498,13 @@ class SyncDeletionsTest : ApplicationTest() {
     fun `the plan reads the keys the client builds`() {
         val chapterKey = chapterTombstoneKey(sourceId = 77, mangaUrl = "/a|b", chapterUrl = "/a|b/1")
 
-        val plan = deletionPlan(listOf(tombstone(TombstoneKind.CHAPTER.wire, chapterKey), tombstone(TombstoneKind.MANGA.wire, mangaTombstoneKey(77, "/a|b"))))
+        val plan =
+            deletionPlan(
+                listOf(
+                    tombstone(TombstoneKind.CHAPTER.wire, chapterKey),
+                    tombstone(TombstoneKind.MANGA.wire, mangaTombstoneKey(77, "/a|b")),
+                ),
+            )
 
         assertEquals(listOf(ChapterTombstone(77, "/a|b", "/a|b/1", 0)), plan.chapters)
         assertEquals(listOf(MangaTombstone(77, "/a|b", 0)), plan.manga)

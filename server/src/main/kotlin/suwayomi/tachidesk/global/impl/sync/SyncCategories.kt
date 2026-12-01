@@ -34,7 +34,9 @@ internal fun removeCategories(
         CategoryTable.update({ CategoryTable.user eq userId }) { it[isSyncing] = true }
 
         when (deletion) {
-            CategoryDeletion.REMEMBER_FOR_SERVER -> categoryIds.forEach { Category.removeCategory(userId, it) }
+            CategoryDeletion.REMEMBER_FOR_SERVER -> {
+                categoryIds.forEach { Category.removeCategory(userId, it) }
+            }
 
             CategoryDeletion.KNOWN_TO_SERVER -> {
                 CategoryTable.deleteWhere { (CategoryTable.id inList categoryIds) and (CategoryTable.user eq userId) }
