@@ -10,10 +10,11 @@ import java.io.IOException
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.nanoseconds
 
-internal class FakeSyncServer(
-    vararg replies: (Request) -> Response,
+internal class FakeSyncServer private constructor(
+    private val respond: (Request) -> Response,
 ) {
-    private val queue = ArrayDeque(replies.toList())
+    constructor(vararg replies: (Request) -> Response) : this(queueing(replies.toList()))
+
     val requests = mutableListOf<Request>()
     val bodies = mutableListOf<ByteArray>()
     val callTimeouts = mutableListOf<Duration>()
@@ -28,10 +29,17 @@ internal class FakeSyncServer(
                 bodies +=
                     request.body?.let { Buffer().also { buffer -> it.writeTo(buffer) }.readByteArray() }
                         ?: ByteArray(0)
-                queue.removeFirst()(request)
+                respond(request)
             }.build()
 
     companion object {
+        fun routing(respond: (Request) -> Response) = FakeSyncServer(respond)
+
+        private fun queueing(replies: List<(Request) -> Response>): (Request) -> Response {
+            val queue = ArrayDeque(replies)
+            return { request -> queue.removeFirst()(request) }
+        }
+
         fun reply(
             code: Int,
             body: ByteArray = ByteArray(0),

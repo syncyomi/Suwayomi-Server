@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.Serializable
 import org.jetbrains.exposed.v1.core.and
 import org.jetbrains.exposed.v1.core.eq
@@ -68,6 +69,15 @@ data class SyncData(
 
 object SyncManager {
     private const val PREF_LAST_PUSHED_AT = "last_pushed_at"
+    private const val RESTORE_FAILED_MESSAGE = "Failed to apply synced data; the next sync is a full one"
+    private const val PART_RESTORE_FAILED_MESSAGE = "Failed to apply synced data; the next sync resumes where this one stopped"
+    private val RESTORE_POLL_INTERVAL = 1.seconds
+
+    private enum class ApplyOutcome {
+        NOTHING_TO_APPLY,
+        APPLIED,
+        RESTORE_FAILED,
+    }
 
     // bump to force one full converging sync after a change to how versions are maintained
     private const val PREF_SYNC_SCHEMA = "sync_schema"
@@ -317,15 +327,22 @@ object SyncManager {
             if (converge) {
                 logger.info { "Full converging sync for user $userId: adopting server versions" }
             }
+
+            val serverParts = if (full) SyncYomiSyncService.suggestedParts(userId) else null
+            if (serverParts != null) {
+                syncInParts(userId, serverParts, startInstant, backupFlags, syncMode, converge)
+                markSyncSchema(userId, converge)
+                finishWithSuccess(userId, startInstant, periodic, pushedAt = startInstant)
+                return
+            }
+
             val since = if (full) null else lastPushedAt(userId)
             val removedSince = lastPushedAt(userId).takeIf { it > 0 }
             val backupMangas =
                 BackupMangaHandler
                     .backup(userId, backupFlags, since, removedSince)
                     .let { if (since == null) it else changedSince(it, since) }
-            val backupCategories =
-                BackupCategoryHandler.backup(userId, backupFlags).filter { it.name != Category.DEFAULT_CATEGORY_NAME }
-            toWireCategoryOrders(backupCategories, backupMangas)
+            val backupCategories = wireCategories(userId, backupFlags, backupMangas)
             val backup =
                 Backup(
                     backupMangas,
@@ -353,8 +370,9 @@ object SyncManager {
                 return
             }
 
-            if (!result.changed) {
+            if (!result.changed && remoteBackup.deletions.isEmpty()) {
                 logger.debug { "Skip restore, nothing new on the server" }
+                settleFullSyncRequest(userId, result)
                 markSyncSchema(userId, converge)
                 finishWithSuccess(userId, startInstant, periodic, pushedAt = startInstant)
                 return
@@ -384,90 +402,165 @@ object SyncManager {
                 }
             }
 
-            val (filteredFavorites, nonFavorites) =
-                filterFavoritesAndNonFavorites(userId, remoteBackup, restoreAll = converge)
-            updateNonFavorites(userId, nonFavorites)
-            clearSyncingFlags(userId)
+            when (applyAnswer(userId, backup, remoteBackup, backupFlags, syncMode, restoreAll = converge, startInstant)) {
+                ApplyOutcome.NOTHING_TO_APPLY, ApplyOutcome.APPLIED -> {
+                    settleFullSyncRequest(userId, result)
+                    markSyncSchema(userId, converge)
+                    finishWithSuccess(userId, startInstant, periodic, pushedAt = startInstant)
+                }
 
-            val newSyncData =
-                backup.copy(
-                    backupManga = filteredFavorites,
-                    backupCategories = remoteBackup.backupCategories,
-                    // a v2 delta only carries changed sources
-                    backupSources = remoteBackup.backupSources.ifEmpty { backup.backupSources },
-                )
-
-            val hasMangaChanges = filteredFavorites.isNotEmpty()
-            val hasCategoryChanges = remoteBackup.backupCategories != backup.backupCategories
-            val hasSourceChanges = remoteBackup.backupSources != backup.backupSources
-
-            if (!hasMangaChanges && !hasCategoryChanges && !hasSourceChanges) {
-                // update the sync timestamp
-                markSyncSchema(userId, converge)
-                finishWithSuccess(userId, startInstant, periodic, pushedAt = startInstant)
-                return
-            }
-
-            if (userConfig.syncDataCategories.value(userId)) {
-                val mergedUids = newSyncData.backupCategories.map { it.uid }.toSet()
-                val mergedNames = newSyncData.backupCategories.map { it.name }.toSet()
-                val localCategories = Category.getCategoryList(userId).filterNot { it.isDefaultCategory } // Exclude system category
-                val categoriesToDelete =
-                    localCategories.filter {
-                        it.uid !in mergedUids && it.name !in mergedNames
-                    }
-                if (categoriesToDelete.isNotEmpty()) {
-                    transaction {
-                        // the cascade delete of the category links must not bump the manga versions
-                        val categoryIds = categoriesToDelete.map { it.id }
-                        val mangaIds =
-                            CategoryMangaTable
-                                .select(CategoryMangaTable.manga)
-                                .where {
-                                    (CategoryMangaTable.category inList categoryIds) and
-                                        (CategoryMangaTable.user eq userId)
-                                }.map { it[CategoryMangaTable.manga].value }
-                        MangaUserTable.update({
-                            (MangaUserTable.manga inList mangaIds) and (MangaUserTable.user eq userId)
-                        }) {
-                            it[MangaUserTable.isSyncing] = true
-                        }
-                        // normalizeCategories rewrites sort_order; the survivors must not out-version the server
-                        CategoryTable.update({ CategoryTable.user eq userId }) {
-                            it[CategoryTable.isSyncing] = true
-                        }
-                        categoriesToDelete.forEach {
-                            Category.removeCategory(userId, it.id)
-                        }
-                    }
+                ApplyOutcome.RESTORE_FAILED -> {
+                    logger.error { "Sync restore failed for user $userId; the next sync is a full one" }
+                    finishWithError(userId, startInstant, RESTORE_FAILED_MESSAGE, periodic)
                 }
             }
-
-            val restoreId =
-                ProtoBackupImport.restore(
-                    userId = userId,
-                    backup = newSyncData,
-                    flags = backupFlags,
-                    syncMode = syncMode,
-                )
-            setLastSyncState(userId, SyncState.Restoring(startInstant, restoreId))
-
-            ProtoBackupImport.notifyFlow.first {
-                val restoreState = ProtoBackupImport.getRestoreState(restoreId)
-
-                restoreState == ProtoBackupImport.BackupRestoreState.Success ||
-                    restoreState == ProtoBackupImport.BackupRestoreState.Failure
-            }
-
-            if (ProtoBackupImport.getRestoreState(restoreId) == ProtoBackupImport.BackupRestoreState.Success) {
-                markSyncSchema(userId, converge)
-            }
-
-            // update the sync timestamp
-            finishWithSuccess(userId, startInstant, periodic, pushedAt = startInstant)
         } catch (e: Throwable) {
             logger.error { "Error syncing: ${e.message}" }
             finishWithError(userId, startInstant, "${e::class.qualifiedName}: ${e.message}", periodic)
+        }
+    }
+
+    private fun settleFullSyncRequest(
+        userId: Int,
+        result: SyncYomiSyncService.SyncResult,
+    ) {
+        if (result.protocolV2) SyncYomiSyncService.setFullSyncRequested(userId, result.fullRequested)
+    }
+
+    private fun wireCategories(
+        userId: Int,
+        backupFlags: BackupFlags,
+        backupMangas: List<BackupManga>,
+    ): List<BackupCategory> {
+        val categories = BackupCategoryHandler.backup(userId, backupFlags).filter { it.name != Category.DEFAULT_CATEGORY_NAME }
+        toWireCategoryOrders(categories, backupMangas)
+        return categories
+    }
+
+    private suspend fun syncInParts(
+        userId: Int,
+        serverParts: Int,
+        startInstant: Instant,
+        backupFlags: BackupFlags,
+        syncMode: SyncRestoreMode,
+        converge: Boolean,
+    ): FullSyncRun {
+        val removedSince = lastPushedAt(userId).takeIf { it > 0 }
+        val library =
+            PartedLibrary(
+                refs = BackupMangaHandler.syncRefs(userId, backupFlags, removedSince),
+                backupPart = { mangaIds ->
+                    val mangas = BackupMangaHandler.backup(userId, backupFlags, null, removedSince, mangaIds)
+                    Backup(backupManga = mangas, backupCategories = wireCategories(userId, backupFlags, mangas))
+                },
+                sources = { sourceIds -> BackupSourceHandler.backup(userId, sourceIds, backupFlags) },
+            )
+        val applier =
+            PartApplier { part ->
+                val remote = part.answer.backup
+                if (!part.answer.changed && remote.deletions.isEmpty()) return@PartApplier
+                val outcome = applyAnswer(userId, part.uploaded, remote, backupFlags, syncMode, restoreAll = converge, startInstant)
+                if (outcome == ApplyOutcome.RESTORE_FAILED) throw SyncYomiException(PART_RESTORE_FAILED_MESSAGE)
+            }
+        return SyncYomiSyncService.doSyncInParts(userId, library, applier, serverParts, startInstant.epochSeconds)
+    }
+
+    private suspend fun applyAnswer(
+        userId: Int,
+        uploaded: Backup,
+        remoteBackup: Backup,
+        backupFlags: BackupFlags,
+        syncMode: SyncRestoreMode,
+        restoreAll: Boolean,
+        startInstant: Instant,
+    ): ApplyOutcome {
+        applyDeletions(userId, deletionPlan(remoteBackup.deletions), backupFlags)
+
+        val (filteredFavorites, nonFavorites) =
+            filterFavoritesAndNonFavorites(userId, remoteBackup, restoreAll = restoreAll)
+        updateNonFavorites(userId, nonFavorites)
+        clearSyncingFlags(userId)
+
+        val newSyncData =
+            uploaded.copy(
+                backupManga = filteredFavorites,
+                backupCategories = remoteBackup.backupCategories,
+                // a v2 delta only carries changed sources
+                backupSources = remoteBackup.backupSources.ifEmpty { uploaded.backupSources },
+            )
+
+        val hasMangaChanges = filteredFavorites.isNotEmpty()
+        val hasCategoryChanges = remoteBackup.backupCategories != uploaded.backupCategories
+        val hasSourceChanges = remoteBackup.backupSources != uploaded.backupSources
+
+        if (!hasMangaChanges && !hasCategoryChanges && !hasSourceChanges) {
+            return ApplyOutcome.NOTHING_TO_APPLY
+        }
+
+        if (userConfig.syncDataCategories.value(userId)) {
+            deleteCategoriesMissingFrom(userId, newSyncData.backupCategories)
+        }
+
+        val restoreId =
+            ProtoBackupImport.restore(
+                userId = userId,
+                backup = newSyncData,
+                flags = backupFlags,
+                syncMode = syncMode,
+            )
+        setLastSyncState(userId, SyncState.Restoring(startInstant, restoreId))
+
+        return when (awaitRestore(restoreId)) {
+            ProtoBackupImport.BackupRestoreState.Success -> ApplyOutcome.APPLIED
+            else -> ApplyOutcome.RESTORE_FAILED
+        }
+    }
+
+    private suspend fun awaitRestore(restoreId: String): ProtoBackupImport.BackupRestoreState? {
+        while (true) {
+            val state = ProtoBackupImport.getRestoreState(restoreId)
+            if (state == ProtoBackupImport.BackupRestoreState.Success || state == ProtoBackupImport.BackupRestoreState.Failure) {
+                return state
+            }
+            withTimeoutOrNull(RESTORE_POLL_INTERVAL) { ProtoBackupImport.notifyFlow.first() }
+        }
+    }
+
+    private fun deleteCategoriesMissingFrom(
+        userId: Int,
+        mergedCategories: List<BackupCategory>,
+    ) {
+        val mergedUids = mergedCategories.map { it.uid }.toSet()
+        val mergedNames = mergedCategories.map { it.name }.toSet()
+        val localCategories = Category.getCategoryList(userId).filterNot { it.isDefaultCategory } // Exclude system category
+        val categoriesToDelete =
+            localCategories.filter {
+                it.uid !in mergedUids && it.name !in mergedNames
+            }
+        if (categoriesToDelete.isEmpty()) return
+
+        transaction {
+            // the cascade delete of the category links must not bump the manga versions
+            val categoryIds = categoriesToDelete.map { it.id }
+            val mangaIds =
+                CategoryMangaTable
+                    .select(CategoryMangaTable.manga)
+                    .where {
+                        (CategoryMangaTable.category inList categoryIds) and
+                            (CategoryMangaTable.user eq userId)
+                    }.map { it[CategoryMangaTable.manga].value }
+            MangaUserTable.update({
+                (MangaUserTable.manga inList mangaIds) and (MangaUserTable.user eq userId)
+            }) {
+                it[MangaUserTable.isSyncing] = true
+            }
+            // normalizeCategories rewrites sort_order; the survivors must not out-version the server
+            CategoryTable.update({ CategoryTable.user eq userId }) {
+                it[CategoryTable.isSyncing] = true
+            }
+            categoriesToDelete.forEach {
+                Category.removeCategory(userId, it.id)
+            }
         }
     }
 
