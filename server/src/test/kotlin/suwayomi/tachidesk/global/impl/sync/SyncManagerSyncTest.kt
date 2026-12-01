@@ -79,7 +79,7 @@ class SyncManagerSyncTest : ApplicationTest() {
     @AfterEach
     fun tearDown() {
         unmockkAll()
-        SyncYomiSyncService.http = RetryingHttp(SyncHttpClient.shared)
+        SyncYomiSyncService.useHttp(RetryingHttp(SyncHttpClient.shared))
         userSettings.resetAll(userId)
         preferences.edit().clear().apply()
         merges.clear()
@@ -136,7 +136,7 @@ class SyncManagerSyncTest : ApplicationTest() {
                     }
                 }
             }
-        SyncYomiSyncService.http = RetryingHttp(server.client, listOf(5.seconds, 20.seconds)) {}
+        SyncYomiSyncService.useHttp(RetryingHttp(server.client, listOf(5.seconds, 20.seconds)) {})
         return server
     }
 

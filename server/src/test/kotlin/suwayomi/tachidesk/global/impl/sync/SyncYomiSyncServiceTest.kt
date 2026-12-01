@@ -51,14 +51,14 @@ class SyncYomiSyncServiceTest : ApplicationTest() {
 
     @AfterEach
     fun tearDown() {
-        SyncYomiSyncService.http = RetryingHttp(SyncHttpClient.shared)
+        SyncYomiSyncService.useHttp(RetryingHttp(SyncHttpClient.shared))
         userSettings.resetAll(userId)
         preferences.edit().clear().apply()
         transaction { UserAccountTable.deleteWhere { UserAccountTable.id eq userId } }
     }
 
     private fun serving(server: FakeSyncServer) {
-        SyncYomiSyncService.http = RetryingHttp(server.client, listOf(5.seconds, 20.seconds)) {}
+        SyncYomiSyncService.useHttp(RetryingHttp(server.client, listOf(5.seconds, 20.seconds)) {})
     }
 
     private suspend fun sync() = SyncYomiSyncService.doSync(userId, SyncData(Backup()), full = false, startDate = Clock.System.now()) {}

@@ -4,6 +4,7 @@ import eu.kanade.tachiyomi.network.GET
 import eu.kanade.tachiyomi.network.POST
 import eu.kanade.tachiyomi.network.PUT
 import io.github.oshai.kotlinlogging.KotlinLogging
+import io.javalin.http.HttpStatus
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
@@ -24,9 +25,6 @@ internal const val INVALID_HEADER_MESSAGE =
     "The sync API key has a character that cannot be sent. Enter the API key again."
 
 private const val PARTS_FEATURE = "parts"
-private const val HTTP_OK = 200
-private const val HTTP_NOT_FOUND = 404
-private const val HTTP_PAYLOAD_TOO_LARGE = 413
 private val CAPABILITIES_CALL_TIMEOUT = 60.seconds
 private val EVENT_CALL_TIMEOUT = 10.seconds
 private val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
@@ -36,7 +34,7 @@ internal open class SyncYomiException(
     val code: Int? = null,
 ) : Exception(message)
 
-internal class PayloadTooLargeException : SyncYomiException(PAYLOAD_TOO_LARGE_MESSAGE, HTTP_PAYLOAD_TOO_LARGE)
+internal class PayloadTooLargeException : SyncYomiException(PAYLOAD_TOO_LARGE_MESSAGE, HttpStatus.CONTENT_TOO_LARGE.code)
 
 internal data class PartSpec(
     val index: Int,
@@ -102,8 +100,8 @@ internal class SyncYomiApi(
     apiKey: String,
     private val deviceId: String,
     private val deviceName: String,
-    private val protoBuf: ProtoBuf,
     private val json: Json,
+    private val protoBuf: ProtoBuf = ProtoBuf,
 ) : MergeTransport {
     private val logger = KotlinLogging.logger {}
 
@@ -119,8 +117,8 @@ internal class SyncYomiApi(
                 BODY_LIMIT_BYTES,
             )
         return when {
-            answer.code == HTTP_OK -> parseCapabilities(answer.text())
-            answer.code == HTTP_NOT_FOUND -> Capabilities(supportsV2 = false)
+            answer.code == HttpStatus.OK.code -> parseCapabilities(answer.text())
+            answer.code == HttpStatus.NOT_FOUND.code -> Capabilities(supportsV2 = false)
             answer.isRedirect -> throw SyncYomiException(REDIRECT_MESSAGE, answer.code)
             else -> throw SyncYomiException("Failed to probe server capabilities: ${answer.code}", answer.code)
         }
@@ -208,7 +206,7 @@ internal class SyncYomiApi(
     private fun rejection(answer: HttpAnswer): SyncYomiException {
         logger.error { "SyncError (${answer.code}): ${answer.text()}" }
         return when {
-            answer.code == HTTP_PAYLOAD_TOO_LARGE -> PayloadTooLargeException()
+            answer.code == HttpStatus.CONTENT_TOO_LARGE.code -> PayloadTooLargeException()
             answer.isRedirect -> SyncYomiException(REDIRECT_MESSAGE, answer.code)
             else -> SyncYomiException("Failed to sync: ${answer.code} ${answer.preview()}", answer.code)
         }

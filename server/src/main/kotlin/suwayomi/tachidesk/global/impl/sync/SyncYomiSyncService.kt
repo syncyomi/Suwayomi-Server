@@ -24,6 +24,7 @@ import suwayomi.tachidesk.server.settings.userSettings
 import suwayomi.tachidesk.server.settings.value
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
+import uy.kohesive.injekt.injectLazy
 import java.io.IOException
 import java.util.UUID
 import kotlin.time.Clock
@@ -36,9 +37,9 @@ object SyncYomiSyncService {
 
     private val logger = KotlinLogging.logger {}
 
-    internal var http = RetryingHttp(SyncHttpClient.shared)
+    private var http = RetryingHttp(SyncHttpClient.shared)
 
-    private val json = Json { ignoreUnknownKeys = true }
+    private val json: Json by injectLazy()
 
     @Serializable
     private data class SyncEvent(
@@ -344,6 +345,10 @@ object SyncYomiSyncService {
         return true
     }
 
+    internal fun useHttp(http: RetryingHttp) {
+        this.http = http
+    }
+
     private fun api(userId: Int): SyncYomiApi =
         SyncYomiApi(
             http = http,
@@ -351,7 +356,6 @@ object SyncYomiSyncService {
             apiKey = userConfig.syncYomiApiKey.value(userId),
             deviceId = deviceId(userId),
             deviceName = DEVICE_NAME,
-            protoBuf = ProtoBuf,
             json = json,
         )
 

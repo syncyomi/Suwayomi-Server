@@ -4,6 +4,7 @@ import eu.kanade.tachiyomi.network.NetworkHelper
 import eu.kanade.tachiyomi.network.await
 import eu.kanade.tachiyomi.network.interceptor.CloudflareInterceptor
 import eu.kanade.tachiyomi.network.interceptor.UserAgentInterceptor
+import io.javalin.http.HttpStatus
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
@@ -24,7 +25,6 @@ private val CONNECT_TIMEOUT = 30.seconds
 private val WRITE_TIMEOUT = 60.seconds
 private val READ_TIMEOUT = 5.minutes
 
-private const val HTTP_NOT_MODIFIED = 304
 private val SUCCESS_CODES = 200..299
 private val REDIRECT_CODES = 300..399
 private val SERVER_ERROR_CODES = 500..599
@@ -60,7 +60,7 @@ internal class HttpAnswer(
 ) {
     val isSuccessful: Boolean get() = code in SUCCESS_CODES
     val isServerError: Boolean get() = code in SERVER_ERROR_CODES
-    val isRedirect: Boolean get() = code in REDIRECT_CODES && code != HTTP_NOT_MODIFIED
+    val isRedirect: Boolean get() = code in REDIRECT_CODES && code != HttpStatus.NOT_MODIFIED.code
 
     fun text(): String = body.decodeToString()
 
