@@ -331,6 +331,23 @@ class SyncManagerSyncTest : ApplicationTest() {
     }
 
     @Test
+    fun `a delta whose restore state has vanished is a failed sync and not a wait that never ends`() {
+        prepareDelta()
+        serve { call ->
+            answer(call, 6, backup = Backup(backupManga = listOf(BackupManga(source = 1, url = "remote", title = "remote", version = 1))))
+        }
+        mockkObject(ProtoBackupImport)
+        every { ProtoBackupImport.restore(any(), any<Backup>(), any(), any()) } returns "vanished"
+        every { ProtoBackupImport.getRestoreState("vanished") } returns null
+
+        val state = syncAndWait()
+
+        assertIs<SyncManager.SyncState.Error>(state)
+        assertTrue(fullRequested())
+        assertEquals(10, lastPushedAt())
+    }
+
+    @Test
     fun `a delta whose restore throws keeps a full sync requested and the push time`() {
         prepareDelta()
         serve { call ->

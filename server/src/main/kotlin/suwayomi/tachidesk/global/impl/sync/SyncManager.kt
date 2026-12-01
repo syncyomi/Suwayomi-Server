@@ -516,9 +516,9 @@ object SyncManager {
         }
     }
 
-    private suspend fun awaitRestore(restoreId: String): ProtoBackupImport.BackupRestoreState? {
+    private suspend fun awaitRestore(restoreId: String): ProtoBackupImport.BackupRestoreState {
         while (true) {
-            val state = ProtoBackupImport.getRestoreState(restoreId)
+            val state = ProtoBackupImport.getRestoreState(restoreId) ?: return ProtoBackupImport.BackupRestoreState.Failure
             if (state == ProtoBackupImport.BackupRestoreState.Success || state == ProtoBackupImport.BackupRestoreState.Failure) {
                 return state
             }
