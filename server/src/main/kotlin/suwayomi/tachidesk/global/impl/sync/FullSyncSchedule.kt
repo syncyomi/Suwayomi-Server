@@ -1,0 +1,17 @@
+package suwayomi.tachidesk.global.impl.sync
+
+import kotlin.time.Duration.Companion.days
+import kotlin.time.Instant
+
+internal val FULL_SYNC_INTERVAL = 7.days
+
+internal fun fullSyncDue(
+    cursor: Long,
+    fullRequested: Boolean,
+    lastFullSyncMillis: Long,
+    now: Instant,
+): Boolean =
+    cursor == 0L ||
+        fullRequested ||
+        lastFullSyncMillis == 0L ||
+        now - Instant.fromEpochMilliseconds(lastFullSyncMillis) > FULL_SYNC_INTERVAL
