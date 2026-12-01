@@ -76,6 +76,7 @@ object Library {
     fun removeMangaFromLibrary(
         userId: Int,
         mangaId: Int,
+        fromSync: Boolean = false,
     ) {
         val inLibrary =
             transaction {
@@ -88,6 +89,12 @@ object Library {
             transaction {
                 MangaUserTable.update({ MangaUserTable.user eq userId and (MangaUserTable.manga eq mangaId) }) {
                     it[MangaUserTable.inLibrary] = false
+                    if (fromSync) it[MangaUserTable.isSyncing] = true
+                }
+                if (fromSync) {
+                    MangaUserTable.update({ MangaUserTable.user eq userId and (MangaUserTable.manga eq mangaId) }) {
+                        it[MangaUserTable.isSyncing] = false
+                    }
                 }
             }.apply {
                 handleMangaThumbnail(mangaId)
