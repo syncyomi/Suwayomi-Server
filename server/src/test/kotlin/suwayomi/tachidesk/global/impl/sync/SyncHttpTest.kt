@@ -1,14 +1,14 @@
 package suwayomi.tachidesk.global.impl.sync
 
+import com.sun.net.httpserver.HttpServer
 import eu.kanade.tachiyomi.network.GET
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
+import okhttp3.OkHttpClient
 import suwayomi.tachidesk.global.impl.sync.FakeSyncServer.Companion.drop
 import suwayomi.tachidesk.global.impl.sync.FakeSyncServer.Companion.fail
 import suwayomi.tachidesk.global.impl.sync.FakeSyncServer.Companion.reply
-import com.sun.net.httpserver.HttpServer
-import okhttp3.OkHttpClient
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.net.InetAddress
@@ -200,7 +200,11 @@ class SyncHttpTest {
     @Test
     fun `the answer limit counts decompressed bytes`() =
         runTest {
-            val compressed = ByteArrayOutputStream().also { out -> GZIPOutputStream(out).use { it.write(ByteArray(100_000)) } }.toByteArray()
+            val compressed =
+                ByteArrayOutputStream()
+                    .also { out ->
+                        GZIPOutputStream(out).use { it.write(ByteArray(100_000)) }
+                    }.toByteArray()
             val requestsSeen = AtomicInteger()
             val server = HttpServer.create(InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0)
             server.createContext("/") { exchange ->
