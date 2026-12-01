@@ -22,14 +22,15 @@ object BackupSourceHandler {
         userId: Int,
         backupMangas: List<BackupManga>,
         flags: BackupFlags,
+    ): List<BackupSource> = backup(userId, backupMangas.map { it.source }, flags)
+
+    fun backup(
+        userId: Int,
+        sourceIds: Collection<Long>,
+        flags: BackupFlags,
     ): List<BackupSource> =
         dbTransaction {
-            val inLibraryMangaSourceIds =
-                backupMangas
-                    .asSequence()
-                    .map { it.source }
-                    .distinct()
-                    .toList()
+            val inLibraryMangaSourceIds = sourceIds.distinct()
             val sources = SourceTable.selectAll().where { SourceTable.id inList inLibraryMangaSourceIds }
             val sourceToMeta =
                 if (flags.includeClientData) {

@@ -15,6 +15,7 @@ import org.jetbrains.exposed.v1.core.Op
 import org.jetbrains.exposed.v1.core.ResultRow
 import org.jetbrains.exposed.v1.core.SortOrder
 import org.jetbrains.exposed.v1.core.and
+import org.jetbrains.exposed.v1.core.count
 import org.jetbrains.exposed.v1.core.eq
 import org.jetbrains.exposed.v1.core.greater
 import org.jetbrains.exposed.v1.core.greaterEq
@@ -29,6 +30,7 @@ import org.jetbrains.exposed.v1.jdbc.selectAll
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 import org.jetbrains.exposed.v1.jdbc.update
 import org.jetbrains.exposed.v1.jdbc.upsert
+import suwayomi.tachidesk.global.impl.sync.MangaSyncRef
 import suwayomi.tachidesk.manga.impl.CategoryManga
 import suwayomi.tachidesk.manga.impl.Chapter
 import suwayomi.tachidesk.manga.impl.Chapter.modifyChaptersMetas
@@ -60,6 +62,8 @@ import kotlin.time.Duration.Companion.seconds
 import suwayomi.tachidesk.manga.impl.track.Track as Tracker
 
 object BackupMangaHandler {
+    private const val MANGA_ID_CHUNK = 500
+
     private enum class RestoreMode {
         NEW,
         EXISTING,
@@ -70,33 +74,28 @@ object BackupMangaHandler {
         flags: BackupFlags,
         since: Long? = null,
         removedSince: Long? = null,
+        mangaIds: Collection<Int>? = null,
     ): List<BackupManga> =
         dbTransaction {
             if (!flags.includeManga) {
                 return@dbTransaction emptyList()
             }
 
-            val changed =
-                since?.let {
-                    val chapterChanged =
-                        ChapterTable
-                            .getWithUserData(userId)
-                            .select(ChapterTable.manga)
-                            .where { (ChapterUserTable.lastModifiedAt greaterEq it) or (ChapterTable.fetchedAt greaterEq it) }
-                    (MangaUserTable.lastModifiedAt greaterEq it) or (MangaTable.id inSubQuery chapterChanged)
-                } ?: Op.TRUE
-            val removed =
-                removedSince?.let {
-                    (MangaUserTable.inLibrary eq false) and
-                        (MangaUserTable.inLibraryAt greater 0L) and
-                        (MangaUserTable.lastModifiedAt greaterEq it)
-                } ?: Op.FALSE
+            val selection = librarySelection(userId, since, removedSince)
+            val rows =
+                { restriction: Op<Boolean> ->
+                    MangaTable
+                        .getWithUserData(userId)
+                        .selectAll()
+                        .where { selection and restriction }
+                        .toList()
+                }
             val manga =
-                MangaTable
-                    .getWithUserData(userId)
-                    .selectAll()
-                    .where { ((MangaUserTable.inLibrary eq true) and changed) or removed }
-                    .toList()
+                mangaIds
+                    ?.distinct()
+                    ?.chunked(MANGA_ID_CHUNK)
+                    ?.flatMap { chunk -> rows(MangaTable.id inList chunk) }
+                    ?: rows(Op.TRUE)
 
             manga.map { mangaRow ->
                 val backupManga =
@@ -217,6 +216,54 @@ object BackupMangaHandler {
                 backupManga
             }
         }
+
+    internal fun syncRefs(
+        userId: Int,
+        flags: BackupFlags,
+        removedSince: Long?,
+    ): List<MangaSyncRef> =
+        dbTransaction {
+            if (!flags.includeManga) {
+                return@dbTransaction emptyList()
+            }
+
+            val chapterCounts =
+                ChapterTable
+                    .select(ChapterTable.manga, ChapterTable.id.count())
+                    .groupBy(ChapterTable.manga)
+                    .associate { it[ChapterTable.manga].value to it[ChapterTable.id.count()] }
+            MangaTable
+                .getWithUserData(userId)
+                .select(MangaTable.id, MangaTable.sourceReference, MangaTable.url)
+                .where { librarySelection(userId, since = null, removedSince = removedSince) }
+                .map {
+                    val mangaId = it[MangaTable.id].value
+                    MangaSyncRef(mangaId, it[MangaTable.sourceReference], it[MangaTable.url], chapterCounts[mangaId] ?: 0)
+                }
+        }
+
+    private fun librarySelection(
+        userId: Int,
+        since: Long?,
+        removedSince: Long?,
+    ): Op<Boolean> {
+        val changed =
+            since?.let {
+                val chapterChanged =
+                    ChapterTable
+                        .getWithUserData(userId)
+                        .select(ChapterTable.manga)
+                        .where { (ChapterUserTable.lastModifiedAt greaterEq it) or (ChapterTable.fetchedAt greaterEq it) }
+                (MangaUserTable.lastModifiedAt greaterEq it) or (MangaTable.id inSubQuery chapterChanged)
+            } ?: Op.TRUE
+        val removed =
+            removedSince?.let {
+                (MangaUserTable.inLibrary eq false) and
+                    (MangaUserTable.inLibraryAt greater 0L) and
+                    (MangaUserTable.lastModifiedAt greaterEq it)
+            } ?: Op.FALSE
+        return ((MangaUserTable.inLibrary eq true) and changed) or removed
+    }
 
     fun restore(
         userId: Int,
