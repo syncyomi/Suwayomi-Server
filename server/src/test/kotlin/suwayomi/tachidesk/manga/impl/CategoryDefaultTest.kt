@@ -277,6 +277,7 @@ class CategoryDefaultTest : ApplicationTest() {
             try {
                 // Keep the sync off the network, a previous run may leave the sync schema preference set
                 coEvery { SyncYomiSyncService.needsFullSync(any()) } returns true
+                coEvery { SyncYomiSyncService.suggestedParts(any()) } returns null
                 // remote backup: the manga is up-to-date, but no categories at all
                 coEvery { SyncYomiSyncService.doSync(any(), any(), any(), any(), any()) } returns
                     SyncYomiSyncService.SyncResult(
