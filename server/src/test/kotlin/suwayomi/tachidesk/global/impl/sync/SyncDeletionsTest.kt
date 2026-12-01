@@ -225,7 +225,7 @@ class SyncDeletionsTest : ApplicationTest() {
     fun `a manga tombstone takes the manga out of the library and keeps the row and its version`() {
         val mangaId = insertManga("/m")
 
-        apply(tombstone(TOMBSTONE_MANGA, mangaKey("/m")))
+        apply(tombstone(TombstoneKind.MANGA.wire, mangaKey("/m")))
 
         val row = mangaRow(mangaId)
         assertFalse(row[MangaUserTable.inLibrary])
@@ -245,7 +245,7 @@ class SyncDeletionsTest : ApplicationTest() {
             }
         }
 
-        apply(tombstone(TOMBSTONE_MANGA, mangaKey("/m")))
+        apply(tombstone(TombstoneKind.MANGA.wire, mangaKey("/m")))
 
         val other =
             transaction {
@@ -263,7 +263,7 @@ class SyncDeletionsTest : ApplicationTest() {
         val gone = insertChapter(mangaId, "/m/1")
         val kept = insertChapter(mangaId, "/m/2")
 
-        apply(tombstone(TOMBSTONE_CHAPTER, chapterKey("/m", "/m/1")))
+        apply(tombstone(TombstoneKind.CHAPTER.wire, chapterKey("/m", "/m/1")))
 
         assertFalse(chapterExists(gone))
         assertTrue(chapterExists(kept))
@@ -276,7 +276,7 @@ class SyncDeletionsTest : ApplicationTest() {
         val chapterId = insertChapter(mangaId, "/m/1")
         addChapterState(chapterId, otherUserId, downloadRequested = true)
 
-        apply(tombstone(TOMBSTONE_CHAPTER, chapterKey("/m", "/m/1"), at = 0))
+        apply(tombstone(TombstoneKind.CHAPTER.wire, chapterKey("/m", "/m/1"), at = 0))
 
         assertTrue(chapterExists(chapterId))
         assertNull(chapterUserRowOf(chapterId, userId))
@@ -291,7 +291,7 @@ class SyncDeletionsTest : ApplicationTest() {
         val chapterId = insertChapter(mangaId, "/m/1")
         addChapterState(chapterId, otherUserId)
 
-        apply(tombstone(TOMBSTONE_CHAPTER, chapterKey("/m", "/m/1")))
+        apply(tombstone(TombstoneKind.CHAPTER.wire, chapterKey("/m", "/m/1")))
 
         assertTrue(chapterExists(chapterId))
         assertNotNull(chapterUserRowOf(chapterId, otherUserId))
@@ -305,7 +305,7 @@ class SyncDeletionsTest : ApplicationTest() {
             ChapterUserTable.update({ ChapterUserTable.chapter eq chapterId }) { it[isDownloadRequested] = true }
         }
 
-        apply(tombstone(TOMBSTONE_CHAPTER, chapterKey("/m", "/m/1")))
+        apply(tombstone(TombstoneKind.CHAPTER.wire, chapterKey("/m", "/m/1")))
 
         assertFalse(chapterExists(chapterId))
         assertNull(chapterUserRowOf(chapterId, userId))
@@ -316,7 +316,7 @@ class SyncDeletionsTest : ApplicationTest() {
         val mangaId = insertManga("/m", inLibrary = false)
         val chapterId = insertChapter(mangaId, "/m/1")
 
-        apply(tombstone(TOMBSTONE_CHAPTER, chapterKey("/m", "/m/1")))
+        apply(tombstone(TombstoneKind.CHAPTER.wire, chapterKey("/m", "/m/1")))
 
         assertTrue(chapterExists(chapterId))
         assertNotNull(chapterUserRowOf(chapterId, userId))
@@ -327,7 +327,7 @@ class SyncDeletionsTest : ApplicationTest() {
         val mangaId = insertManga("/m")
         val chapterId = insertChapter(mangaId, "/m/1", lastReadAt = 50)
 
-        apply(tombstone(TOMBSTONE_HISTORY, chapterKey("/m", "/m/1"), at = 60))
+        apply(tombstone(TombstoneKind.HISTORY.wire, chapterKey("/m", "/m/1"), at = 60))
 
         val row = assertNotNull(chapterUserRow(chapterId))
         assertEquals(0, row[ChapterUserTable.lastReadAt])
@@ -343,7 +343,7 @@ class SyncDeletionsTest : ApplicationTest() {
         val kept = insertCategory("Later", uid = 4243)
         val others = insertCategory("Reading", uid = 4242, user = otherUserId)
 
-        apply(tombstone(TOMBSTONE_CATEGORY, "uid:4242"))
+        apply(tombstone(TombstoneKind.CATEGORY.wire, "uid:4242"))
 
         assertFalse(categoryExists(gone))
         assertTrue(categoryExists(kept))
@@ -354,7 +354,7 @@ class SyncDeletionsTest : ApplicationTest() {
     fun `a category tombstone with a name key deletes the category of that name`() {
         val gone = insertCategory("Reading", uid = 4242)
 
-        apply(tombstone(TOMBSTONE_CATEGORY, "name:Reading"))
+        apply(tombstone(TombstoneKind.CATEGORY.wire, "name:Reading"))
 
         assertFalse(categoryExists(gone))
     }
@@ -366,10 +366,10 @@ class SyncDeletionsTest : ApplicationTest() {
         val categoryId = insertCategory("Reading", uid = 4242, modifiedAt = 500)
 
         apply(
-            tombstone(TOMBSTONE_MANGA, mangaKey("/m"), at = 400),
-            tombstone(TOMBSTONE_CHAPTER, chapterKey("/m", "/m/1"), at = 400),
-            tombstone(TOMBSTONE_HISTORY, chapterKey("/m", "/m/1"), at = 400),
-            tombstone(TOMBSTONE_CATEGORY, "uid:4242", at = 400),
+            tombstone(TombstoneKind.MANGA.wire, mangaKey("/m"), at = 400),
+            tombstone(TombstoneKind.CHAPTER.wire, chapterKey("/m", "/m/1"), at = 400),
+            tombstone(TombstoneKind.HISTORY.wire, chapterKey("/m", "/m/1"), at = 400),
+            tombstone(TombstoneKind.CATEGORY.wire, "uid:4242", at = 400),
         )
 
         assertTrue(mangaRow(mangaId)[MangaUserTable.inLibrary])
@@ -384,8 +384,8 @@ class SyncDeletionsTest : ApplicationTest() {
         val chapterId = insertChapter(mangaId, "/m/1", modifiedAt = 500, lastReadAt = 500)
 
         apply(
-            tombstone(TOMBSTONE_MANGA, mangaKey("/m"), at = 0),
-            tombstone(TOMBSTONE_HISTORY, chapterKey("/m", "/m/1"), at = 0),
+            tombstone(TombstoneKind.MANGA.wire, mangaKey("/m"), at = 0),
+            tombstone(TombstoneKind.HISTORY.wire, chapterKey("/m", "/m/1"), at = 0),
         )
 
         assertFalse(mangaRow(mangaId)[MangaUserTable.inLibrary])
@@ -396,7 +396,7 @@ class SyncDeletionsTest : ApplicationTest() {
     fun `a tombstone newer than the local row applies`() {
         val mangaId = insertManga("/m", modifiedAt = 300)
 
-        apply(tombstone(TOMBSTONE_MANGA, mangaKey("/m"), at = 400))
+        apply(tombstone(TombstoneKind.MANGA.wire, mangaKey("/m"), at = 400))
 
         assertFalse(mangaRow(mangaId)[MangaUserTable.inLibrary])
     }
@@ -406,11 +406,11 @@ class SyncDeletionsTest : ApplicationTest() {
         val mangaId = insertManga("/m")
 
         apply(
-            tombstone(TOMBSTONE_MANGA, mangaKey("/never")),
-            tombstone(TOMBSTONE_CHAPTER, chapterKey("/m", "/m/missing")),
-            tombstone(TOMBSTONE_CHAPTER, chapterKey("/never", "/never/1")),
-            tombstone(TOMBSTONE_HISTORY, chapterKey("/never", "/never/1")),
-            tombstone(TOMBSTONE_CATEGORY, "uid:9999"),
+            tombstone(TombstoneKind.MANGA.wire, mangaKey("/never")),
+            tombstone(TombstoneKind.CHAPTER.wire, chapterKey("/m", "/m/missing")),
+            tombstone(TombstoneKind.CHAPTER.wire, chapterKey("/never", "/never/1")),
+            tombstone(TombstoneKind.HISTORY.wire, chapterKey("/never", "/never/1")),
+            tombstone(TombstoneKind.CATEGORY.wire, "uid:9999"),
         )
 
         assertTrue(mangaRow(mangaId)[MangaUserTable.inLibrary])
@@ -420,7 +420,7 @@ class SyncDeletionsTest : ApplicationTest() {
     fun `a manga already out of the library stays untouched`() {
         val mangaId = insertManga("/m", inLibrary = false, modifiedAt = 100)
 
-        apply(tombstone(TOMBSTONE_MANGA, mangaKey("/m")))
+        apply(tombstone(TombstoneKind.MANGA.wire, mangaKey("/m")))
 
         assertEquals(100, mangaRow(mangaId)[MangaUserTable.lastModifiedAt])
     }
@@ -432,9 +432,9 @@ class SyncDeletionsTest : ApplicationTest() {
         insertCategory("Reading", uid = 4242)
 
         apply(
-            tombstone(TOMBSTONE_MANGA, mangaKey("/m")),
-            tombstone(TOMBSTONE_CHAPTER, chapterKey("/m", "/m/1")),
-            tombstone(TOMBSTONE_CATEGORY, "uid:4242"),
+            tombstone(TombstoneKind.MANGA.wire, mangaKey("/m")),
+            tombstone(TombstoneKind.CHAPTER.wire, chapterKey("/m", "/m/1")),
+            tombstone(TombstoneKind.CATEGORY.wire, "uid:4242"),
         )
 
         assertEquals(emptySet(), SyncYomiSyncService.pendingDeletedChapters(userId))
@@ -455,10 +455,10 @@ class SyncDeletionsTest : ApplicationTest() {
             )
 
         apply(
-            tombstone(TOMBSTONE_MANGA, mangaKey("/m")),
-            tombstone(TOMBSTONE_CHAPTER, chapterKey("/m", "/m/1")),
-            tombstone(TOMBSTONE_HISTORY, chapterKey("/m", "/m/1")),
-            tombstone(TOMBSTONE_CATEGORY, "uid:4242"),
+            tombstone(TombstoneKind.MANGA.wire, mangaKey("/m")),
+            tombstone(TombstoneKind.CHAPTER.wire, chapterKey("/m", "/m/1")),
+            tombstone(TombstoneKind.HISTORY.wire, chapterKey("/m", "/m/1")),
+            tombstone(TombstoneKind.CATEGORY.wire, "uid:4242"),
             flags = nothing,
         )
 
@@ -473,11 +473,11 @@ class SyncDeletionsTest : ApplicationTest() {
         val plan =
             deletionPlan(
                 listOf(
-                    tombstone(TOMBSTONE_MANGA, "12|/a|b", at = 7),
-                    tombstone(TOMBSTONE_CHAPTER, "12|/a$chapterKeySeparator/a/1"),
-                    tombstone(TOMBSTONE_HISTORY, "12|/a$chapterKeySeparator/a/1", at = 9),
-                    tombstone(TOMBSTONE_CATEGORY, "uid:5"),
-                    tombstone(TOMBSTONE_CATEGORY, "name:Reading"),
+                    tombstone(TombstoneKind.MANGA.wire, "12|/a|b", at = 7),
+                    tombstone(TombstoneKind.CHAPTER.wire, "12|/a$chapterKeySeparator/a/1"),
+                    tombstone(TombstoneKind.HISTORY.wire, "12|/a$chapterKeySeparator/a/1", at = 9),
+                    tombstone(TombstoneKind.CATEGORY.wire, "uid:5"),
+                    tombstone(TombstoneKind.CATEGORY.wire, "name:Reading"),
                     tombstone("app_pref", "theme"),
                     tombstone("saved_search", "x"),
                     tombstone("mystery", "x"),
@@ -495,19 +495,29 @@ class SyncDeletionsTest : ApplicationTest() {
     }
 
     @Test
+    fun `the plan reads the keys the client builds`() {
+        val chapterKey = chapterTombstoneKey(sourceId = 77, mangaUrl = "/a|b", chapterUrl = "/a|b/1")
+
+        val plan = deletionPlan(listOf(tombstone(TombstoneKind.CHAPTER.wire, chapterKey), tombstone(TombstoneKind.MANGA.wire, mangaTombstoneKey(77, "/a|b"))))
+
+        assertEquals(listOf(ChapterTombstone(77, "/a|b", "/a|b/1", 0)), plan.chapters)
+        assertEquals(listOf(MangaTombstone(77, "/a|b", 0)), plan.manga)
+    }
+
+    @Test
     fun `the plan drops keys it cannot read`() {
         val plan =
             deletionPlan(
                 listOf(
-                    tombstone(TOMBSTONE_MANGA, "no-separator"),
-                    tombstone(TOMBSTONE_MANGA, "x|/a"),
-                    tombstone(TOMBSTONE_CHAPTER, "12|/a"),
-                    tombstone(TOMBSTONE_CATEGORY, "uid:abc"),
-                    tombstone(TOMBSTONE_CATEGORY, "5"),
+                    tombstone(TombstoneKind.MANGA.wire, "no-separator"),
+                    tombstone(TombstoneKind.MANGA.wire, "x|/a"),
+                    tombstone(TombstoneKind.CHAPTER.wire, "12|/a"),
+                    tombstone(TombstoneKind.CATEGORY.wire, "uid:abc"),
+                    tombstone(TombstoneKind.CATEGORY.wire, "5"),
                 ),
             )
 
-        assertTrue(plan.isEmpty)
+        assertTrue(plan.manga.isEmpty() && plan.chapters.isEmpty() && plan.history.isEmpty() && plan.categories.isEmpty())
         assertNull(plan.ignoredKinds.firstOrNull())
     }
 

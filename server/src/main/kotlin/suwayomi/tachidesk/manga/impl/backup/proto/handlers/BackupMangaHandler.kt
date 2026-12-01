@@ -31,6 +31,7 @@ import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 import org.jetbrains.exposed.v1.jdbc.update
 import org.jetbrains.exposed.v1.jdbc.upsert
 import suwayomi.tachidesk.global.impl.sync.MangaSyncRef
+import suwayomi.tachidesk.global.impl.sync.SQL_ID_CHUNK_SIZE
 import suwayomi.tachidesk.manga.impl.CategoryManga
 import suwayomi.tachidesk.manga.impl.Chapter
 import suwayomi.tachidesk.manga.impl.Chapter.modifyChaptersMetas
@@ -62,8 +63,6 @@ import kotlin.time.Duration.Companion.seconds
 import suwayomi.tachidesk.manga.impl.track.Track as Tracker
 
 object BackupMangaHandler {
-    private const val MANGA_ID_CHUNK = 500
-
     private enum class RestoreMode {
         NEW,
         EXISTING,
@@ -93,7 +92,7 @@ object BackupMangaHandler {
             val manga =
                 mangaIds
                     ?.distinct()
-                    ?.chunked(MANGA_ID_CHUNK)
+                    ?.chunked(SQL_ID_CHUNK_SIZE)
                     ?.flatMap { chunk -> rows(MangaTable.id inList chunk) }
                     ?: rows(Op.TRUE)
 

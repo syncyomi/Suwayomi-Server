@@ -25,18 +25,19 @@ import suwayomi.tachidesk.manga.model.table.MangaTable
 import suwayomi.tachidesk.manga.model.table.MangaUserTable
 import suwayomi.tachidesk.manga.model.table.getWithUserData
 
-private const val MANGA_KEY_SEPARATOR = '|'
-private const val CHAPTER_KEY_SEPARATOR = '\u001f'
 private const val CATEGORY_UID_PREFIX = "uid:"
 private const val CATEGORY_NAME_PREFIX = "name:"
-private const val ID_CHUNK = 500
 
 private val logger = KotlinLogging.logger {}
 
-internal const val TOMBSTONE_MANGA = "manga"
-internal const val TOMBSTONE_CHAPTER = "chapter"
-internal const val TOMBSTONE_HISTORY = "history"
-internal const val TOMBSTONE_CATEGORY = "category"
+internal enum class TombstoneKind(
+    val wire: String,
+) {
+    MANGA("manga"),
+    CHAPTER("chapter"),
+    HISTORY("history"),
+    CATEGORY("category"),
+}
 
 internal data class MangaTombstone(
     val sourceId: Long,
@@ -72,9 +73,7 @@ internal class DeletionPlan(
     val history: List<ChapterTombstone>,
     val categories: List<CategoryTombstone>,
     val ignoredKinds: Set<String>,
-) {
-    val isEmpty: Boolean get() = manga.isEmpty() && chapters.isEmpty() && history.isEmpty() && categories.isEmpty()
-}
+)
 
 internal fun deletionPlan(deletions: List<BackupDeletedItem>): DeletionPlan {
     val manga = mutableListOf<MangaTombstone>()
@@ -84,28 +83,17 @@ internal fun deletionPlan(deletions: List<BackupDeletedItem>): DeletionPlan {
     val ignored = mutableSetOf<String>()
 
     deletions.forEach { item ->
+        val kind = TombstoneKind.entries.firstOrNull { it.wire == item.kind }
+        if (kind == null) {
+            ignored += item.kind
+            return@forEach
+        }
         val readable =
-            when (item.kind) {
-                TOMBSTONE_MANGA -> {
-                    mangaKeyOf(item.key)?.let { (sourceId, url) -> manga += MangaTombstone(sourceId, url, item.at) }
-                }
-
-                TOMBSTONE_CHAPTER -> {
-                    chapterKeyOf(item.key, item.at)?.let { chapters += it }
-                }
-
-                TOMBSTONE_HISTORY -> {
-                    chapterKeyOf(item.key, item.at)?.let { history += it }
-                }
-
-                TOMBSTONE_CATEGORY -> {
-                    categoryIdentityOf(item.key)?.let { categories += CategoryTombstone(it, item.at) }
-                }
-
-                else -> {
-                    ignored += item.kind
-                    Unit
-                }
+            when (kind) {
+                TombstoneKind.MANGA -> mangaKeyOf(item.key)?.let { (sourceId, url) -> manga += MangaTombstone(sourceId, url, item.at) }
+                TombstoneKind.CHAPTER -> chapterKeyOf(item.key, item.at)?.let { chapters += it }
+                TombstoneKind.HISTORY -> chapterKeyOf(item.key, item.at)?.let { history += it }
+                TombstoneKind.CATEGORY -> categoryIdentityOf(item.key)?.let { categories += CategoryTombstone(it, item.at) }
             }
         if (readable == null) logger.warn { "Ignoring ${item.kind} tombstone with an unreadable key" }
     }
@@ -213,7 +201,7 @@ private fun localChapters(
             ?.get(MangaTable.id)
             ?.value ?: return@transaction emptyList()
     val atByUrl = tombstones.associate { it.chapterUrl to it.at }
-    atByUrl.keys.chunked(ID_CHUNK).flatMap { urls ->
+    atByUrl.keys.chunked(SQL_ID_CHUNK_SIZE).flatMap { urls ->
         ChapterTable
             .getWithUserData(userId)
             .selectAll()
@@ -240,7 +228,7 @@ private suspend fun deleteChapters(
         val chapters =
             localChapters(userId, mangaKey, items, inLibraryOnly = true)
                 .filterNot { isOlderThan(it.tombstoneAt, it.modifiedAt) }
-        chapters.map { it.id }.chunked(ID_CHUNK).forEach { chunk ->
+        chapters.map { it.id }.chunked(SQL_ID_CHUNK_SIZE).forEach { chunk ->
             Chapter.deleteDownloadedChapters(userId, chunk)
             transaction {
                 ChapterUserTable.deleteWhere { (ChapterUserTable.chapter inList chunk) and (ChapterUserTable.user eq userId) }
@@ -283,7 +271,7 @@ private fun clearHistory(
             localChapters(userId, mangaKey, items, inLibraryOnly = false)
                 .filter { it.lastReadAt > 0 && !isOlderThan(it.tombstoneAt, it.lastReadAt) }
                 .map { it.id }
-        ids.chunked(ID_CHUNK).forEach { chunk ->
+        ids.chunked(SQL_ID_CHUNK_SIZE).forEach { chunk ->
             transaction {
                 ChapterUserTable.update({ (ChapterUserTable.chapter inList chunk) and (ChapterUserTable.user eq userId) }) {
                     it[lastReadAt] = 0

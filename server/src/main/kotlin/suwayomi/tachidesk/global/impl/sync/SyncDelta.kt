@@ -21,14 +21,18 @@ internal fun hasNewerHistory(
     remote: BackupManga,
 ): Boolean = remote.history.any { it.lastRead.milliseconds.inWholeSeconds > (localLastReadAt[it.url] ?: 0L) }
 
+internal const val MANGA_KEY_SEPARATOR = '|'
+internal const val CHAPTER_KEY_SEPARATOR = '\u001f'
+internal const val SQL_ID_CHUNK_SIZE = 500
+
 internal fun mangaTombstoneKey(
     sourceId: Long,
     mangaUrl: String,
-): String = "$sourceId|$mangaUrl"
+): String = "$sourceId$MANGA_KEY_SEPARATOR$mangaUrl"
 
 /** Must match the SyncYomi server's chapter key byte for byte, or the server tombstones nothing. */
 internal fun chapterTombstoneKey(
     sourceId: Long,
     mangaUrl: String,
     chapterUrl: String,
-): String = "${mangaTombstoneKey(sourceId, mangaUrl)}\u001f$chapterUrl"
+): String = "${mangaTombstoneKey(sourceId, mangaUrl)}$CHAPTER_KEY_SEPARATOR$chapterUrl"
