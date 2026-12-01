@@ -330,9 +330,9 @@ object SyncManager {
 
             val serverParts = if (full) SyncYomiSyncService.suggestedParts(userId) else null
             if (serverParts != null) {
-                syncInParts(userId, serverParts, startInstant, backupFlags, syncMode, converge)
+                val run = syncInParts(userId, serverParts, startInstant, backupFlags, syncMode, converge)
                 markSyncSchema(userId, converge)
-                finishWithSuccess(userId, startInstant, periodic, pushedAt = startInstant)
+                finishWithSuccess(userId, startInstant, periodic, pushedAt = Instant.fromEpochSeconds(run.startedAt))
                 return
             }
 

@@ -236,6 +236,8 @@ class SyncManagerSyncTest : ApplicationTest() {
         assertEquals(0, lastPushedAt())
         assertEquals(1, runOf()?.nextPart)
 
+        val firstStart = Clock.System.now().epochSeconds - 3_600
+        PreferencesFullSyncRunStore(preferences, userId).save(assertNotNull(runOf()).copy(startedAt = firstStart))
         failing = false
         merges.clear()
         val resumed = syncAndWait()
@@ -244,7 +246,7 @@ class SyncManagerSyncTest : ApplicationTest() {
         assertEquals(listOf("1/3", "2/3"), merges.map { it.part })
         assertEquals(setOf("0"), merges.map { it.cursor }.toSet())
         assertEquals(30, cursor())
-        assertTrue(lastPushedAt() > 0)
+        assertEquals(firstStart, lastPushedAt())
     }
 
     @Test
