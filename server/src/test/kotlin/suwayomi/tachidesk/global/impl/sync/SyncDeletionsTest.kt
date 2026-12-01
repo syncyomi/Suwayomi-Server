@@ -19,6 +19,7 @@ import suwayomi.tachidesk.global.model.table.UserAccountTable
 import suwayomi.tachidesk.manga.impl.backup.BackupFlags
 import suwayomi.tachidesk.manga.impl.backup.proto.models.BackupDeletedItem
 import suwayomi.tachidesk.manga.model.table.CategoryTable
+import suwayomi.tachidesk.manga.model.table.ChapterMetaTable
 import suwayomi.tachidesk.manga.model.table.ChapterTable
 import suwayomi.tachidesk.manga.model.table.ChapterUserTable
 import suwayomi.tachidesk.manga.model.table.MangaTable
@@ -295,6 +296,25 @@ class SyncDeletionsTest : ApplicationTest() {
 
         assertTrue(chapterExists(chapterId))
         assertNotNull(chapterUserRowOf(chapterId, otherUserId))
+    }
+
+    @Test
+    fun `a chapter tombstone keeps the chapter when another user holds only a chapter meta for it`() {
+        val mangaId = insertManga("/m")
+        val chapterId = insertChapter(mangaId, "/m/1")
+        transaction {
+            ChapterMetaTable.insert {
+                it[ChapterMetaTable.ref] = chapterId
+                it[ChapterMetaTable.user] = otherUserId
+                it[ChapterMetaTable.key] = "reader"
+                it[ChapterMetaTable.value] = "webtoon"
+            }
+        }
+
+        apply(tombstone(TombstoneKind.CHAPTER.wire, chapterKey("/m", "/m/1")))
+
+        assertTrue(chapterExists(chapterId))
+        assertTrue(transaction { ChapterMetaTable.selectAll().where { ChapterMetaTable.ref eq chapterId }.any() })
     }
 
     @Test

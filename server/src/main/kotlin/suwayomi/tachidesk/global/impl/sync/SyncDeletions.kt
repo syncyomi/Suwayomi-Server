@@ -17,6 +17,7 @@ import suwayomi.tachidesk.manga.impl.Library
 import suwayomi.tachidesk.manga.impl.backup.BackupFlags
 import suwayomi.tachidesk.manga.impl.backup.proto.models.BackupDeletedItem
 import suwayomi.tachidesk.manga.model.table.CategoryTable
+import suwayomi.tachidesk.manga.model.table.ChapterMetaTable
 import suwayomi.tachidesk.manga.model.table.ChapterTable
 import suwayomi.tachidesk.manga.model.table.ChapterUserTable
 import suwayomi.tachidesk.manga.model.table.MangaTable
@@ -243,12 +244,17 @@ private fun deleteChaptersNobodyElseHolds(
             }.any()
     if (anotherUserKeepsManga) return
 
-    val held =
+    val heldState =
         ChapterUserTable
             .select(ChapterUserTable.chapter)
             .where { (ChapterUserTable.chapter inList chapterIds) and (ChapterUserTable.user neq userId) }
             .map { it[ChapterUserTable.chapter].value }
-            .toSet()
+    val heldMeta =
+        ChapterMetaTable
+            .select(ChapterMetaTable.ref)
+            .where { (ChapterMetaTable.ref inList chapterIds) and (ChapterMetaTable.user neq userId) }
+            .map { it[ChapterMetaTable.ref].value }
+    val held = (heldState + heldMeta).toSet()
     ChapterTable.deleteWhere { ChapterTable.id inList (chapterIds - held) }
 }
 
