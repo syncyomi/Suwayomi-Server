@@ -226,9 +226,15 @@ object BackupMangaHandler {
                 return@dbTransaction emptyList()
             }
 
+            val selected =
+                MangaTable
+                    .getWithUserData(userId)
+                    .select(MangaTable.id)
+                    .where { librarySelection(userId, since = null, removedSince = removedSince) }
             val chapterCounts =
                 ChapterTable
                     .select(ChapterTable.manga, ChapterTable.id.count())
+                    .where { ChapterTable.manga inSubQuery selected }
                     .groupBy(ChapterTable.manga)
                     .associate { it[ChapterTable.manga].value to it[ChapterTable.id.count()] }
             MangaTable
