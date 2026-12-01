@@ -38,6 +38,8 @@ object SyncYomiSyncService {
 
     internal var http = RetryingHttp(SyncHttpClient.shared)
 
+    private val json = Json { ignoreUnknownKeys = true }
+
     @Serializable
     private data class SyncEvent(
         val event: SyncEventStatus,
@@ -356,7 +358,7 @@ object SyncYomiSyncService {
             deviceId = deviceId(userId),
             deviceName = DEVICE_NAME,
             protoBuf = ProtoBuf,
-            json = Json,
+            json = json,
         )
 
     private suspend fun pullSyncData(userId: Int): Pair<SyncData?, String> {
@@ -442,7 +444,7 @@ object SyncYomiSyncService {
                         message = message,
                     )
 
-                api(userId).postEvent(Json.encodeToString(SyncEvent.serializer(), bodyObj))
+                api(userId).postEvent(json.encodeToString(SyncEvent.serializer(), bodyObj))
             } catch (e: Exception) {
                 logger.error { "Failed to report sync event: ${e.message}" }
             }
