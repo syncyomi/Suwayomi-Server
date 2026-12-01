@@ -6,21 +6,19 @@ internal class FullSyncPreferences(
     private val preferences: SharedPreferences,
     private val userId: Int,
 ) {
-    var cursor: Long
-        get() = preferences.getLong(key(CURSOR), 0L)
-        set(value) = preferences.edit().putLong(key(CURSOR), value).apply()
+    val cursor: Long get() = preferences.getLong(key(CURSOR), 0L)
 
     var fullRequested: Boolean
         get() = preferences.getBoolean(key(FULL_REQUESTED), false)
         set(value) = preferences.edit().putBoolean(key(FULL_REQUESTED), value).apply()
 
-    var lastFullSyncMillis: Long
-        get() = preferences.getLong(key(LAST_FULL_SYNC), 0L)
-        set(value) = preferences.edit().putLong(key(LAST_FULL_SYNC), value).apply()
+    val lastFullSyncMillis: Long get() = preferences.getLong(key(LAST_FULL_SYNC), 0L)
 
-    var storedRun: String?
-        get() = preferences.getString(key(RUN), null)
-        set(value) = preferences.edit().apply { if (value == null) remove(key(RUN)) else putString(key(RUN), value) }.apply()
+    val storedRun: String? get() = preferences.getString(key(RUN), null)
+
+    fun saveRun(serialized: String) {
+        preferences.edit().putString(key(RUN), serialized).apply()
+    }
 
     fun recordMergeAnswer(
         cursor: Long,

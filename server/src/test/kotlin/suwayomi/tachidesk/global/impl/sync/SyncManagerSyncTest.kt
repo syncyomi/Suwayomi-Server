@@ -175,8 +175,7 @@ class SyncManagerSyncTest : ApplicationTest() {
             .putBoolean("server_supports_v2_$userId", true)
             .putLong("last_pushed_at_$userId", 10)
             .apply()
-        state().cursor = 5
-        state().lastFullSyncMillis = Clock.System.now().toEpochMilliseconds()
+        state().completeRun(cursor = 5, fullRequested = false, completedAtMillis = Clock.System.now().toEpochMilliseconds())
     }
 
     private fun inLibrary(url: String) =

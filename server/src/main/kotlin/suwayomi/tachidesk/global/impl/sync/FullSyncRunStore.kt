@@ -37,7 +37,7 @@ internal class PreferencesFullSyncRunStore(
     }
 
     override fun save(run: FullSyncRun) {
-        preferences.storedRun = json.encodeToString(FullSyncRun.serializer(), run)
+        preferences.saveRun(json.encodeToString(FullSyncRun.serializer(), run))
     }
 
     override fun complete(

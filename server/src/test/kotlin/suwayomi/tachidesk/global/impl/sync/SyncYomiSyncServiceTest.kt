@@ -197,11 +197,10 @@ class SyncYomiSyncServiceTest : ApplicationTest() {
                 .putString("v2_probed_host_$userId", HOST)
                 .putBoolean("server_supports_v2_$userId", true)
                 .apply()
-            state.cursor = 5
-            state.lastFullSyncMillis = (Clock.System.now() - 6.days).toEpochMilliseconds()
+            state.completeRun(cursor = 5, fullRequested = false, completedAtMillis = (Clock.System.now() - 6.days).toEpochMilliseconds())
             assertFalse(SyncYomiSyncService.needsFullSync(userId))
 
-            state.lastFullSyncMillis = (Clock.System.now() - 8.days).toEpochMilliseconds()
+            state.completeRun(cursor = 5, fullRequested = false, completedAtMillis = (Clock.System.now() - 8.days).toEpochMilliseconds())
             assertTrue(SyncYomiSyncService.needsFullSync(userId))
         }
 

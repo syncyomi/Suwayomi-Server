@@ -49,7 +49,7 @@ class FullSyncRunStoreTest : ApplicationTest() {
 
     @Test
     fun `the cursor is the one the user holds`() {
-        state().cursor = 50
+        state().completeRun(cursor = 50, fullRequested = false, completedAtMillis = 0)
 
         assertEquals(50, store().cursor)
         assertEquals(0, store(otherUserId).cursor)
@@ -76,7 +76,7 @@ class FullSyncRunStoreTest : ApplicationTest() {
 
     @Test
     fun `an unreadable run is not resumed`() {
-        state().storedRun = "{not json"
+        state().saveRun("{not json")
 
         assertNull(store().load())
     }
